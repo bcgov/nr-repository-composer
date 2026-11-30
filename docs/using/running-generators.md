@@ -101,8 +101,8 @@ The script:
 
 > **Note:** When pulling the latest image (ie. default `PULL_IMAGE="true"`) and podman
 > or docker has stored credentials for ghcr.io (ex. `podman login ghcr.io`) they must be
-> valid. If the credentials are invalid the script will fail and suggest setting valid
-> credentials with `podman login ghcr.io`
+> valid. If the credentials are invalid the script will fail and suggest clearing stored
+> credentials with `podman logout ghcr.io`
 
 **Using a local image:**
 

@@ -176,13 +176,13 @@ if [ "$PULL_IMAGE" = "true" ]; then
     echo "Error: unable to fetch $IMAGE" >&2
     if [ "$CONTAINER_CMD" = "podman" ] && $CONTAINER_CMD login --get-login ghcr.io &> /dev/null; then
       echo "This may be caused by invalid or expired credentials." >&2
-      echo "Run '$CONTAINER_CMD login ghcr.io' first to authenticate and fix this error." >&2
+      echo "Run '$CONTAINER_CMD logout ghcr.io' to clear any stored credentials." >&2
     else
       if [ "$CONTAINER_CMD" = "docker" ]; then
         echo "A common cause is invalid or expired credentials." >&2
-        echo "Run '$CONTAINER_CMD login ghcr.io' to authenticate." >&2
+        echo "Run '$CONTAINER_CMD logout ghcr.io' to clear any stored credentials." >&2
       fi
-      echo "Try '$CONTAINER_CMD manifest inspect $IMAGE' to review the error." >&2
+      echo "If the error persists after clearing credentials, try '$CONTAINER_CMD manifest inspect $IMAGE' to review any errors." >&2
     fi
     exit 1
   fi

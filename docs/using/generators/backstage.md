@@ -16,14 +16,15 @@ The generator will prompt you for various information about your component
 additional information in this file.
 
 For each component entity, developers should manually define the relationships
-`subcomponentOf`, `consumesApis`, and `dependsOn`. The relationship
-`subcomponentOf` is used to determine build dependencies.
+`subcomponentOf`, `consumesApis`, `dependsOn`, and `dependencyOf`. Component
+`dependsOn` and `dependencyOf` relationships determine monorepo build order.
 
 | Field | What it expresses / semantics | Use cases / when to use it | What it does *not* do |
 | --- | --- | --- | --- |
-| **`spec.subcomponentOf`** | States that a component is part of a larger component. | Use when your software architecture has components that are "parts" of other components. For example: a mobile app component might have subcomponents (UI framework, plugin modules, etc.), or a larger system composed of many smaller deployable pieces where you want to reflect that part-of hierarchy. It helps with determining build order, visualization, and understanding boundaries. | It does *not* imply API dependency, or runtime dependency necessarily. It's about composition or structure ("this is part of that") rather than "using", "invoking", or "depending on". |
+| **`spec.subcomponentOf`** | States that a component is part of a larger component. | Use when your software architecture has components that are "parts" of other components. For example: a mobile app component might have subcomponents (UI framework, plugin modules, etc.), or a larger system composed of many smaller deployable pieces where you want to reflect that part-of hierarchy. It helps with visualization and understanding boundaries. | It does *not* imply a build, API, or runtime dependency. It's about composition or structure ("this is part of that") rather than "using", "invoking", or "depending on". |
 | **`spec.consumesApis`** | States that a component uses (calls) one or more APIs. | When your component needs to call external APIs (internal or third-party) and you want to document that dependency: e.g. "this service consumes the User API", "this frontend calls the Payments API". Good for tracking API dependencies, understanding coupling, impact analysis. If an API changes, you can trace what components will be impacted. | It does *not* capture all dependencies (for instance low-level infrastructure or resources) and doesn't imply subcomponent relationship. Also doesn't capture "resource" dependencies like databases, storage, etc.—those are better done via `dependsOn`. Also, it's not about "part of" structure but about "uses / invokes". |
 | **`spec.dependsOn`** | States that a component (or resource) depends on other components or resources. | Use when your component needs something else to operate, but that thing is *not* necessarily an API: e.g. a database, a message queue, another service, infrastructural resource, or even another component for build-time or runtime dependency. It covers both resource kind entities and component kind entities. | It's less specific: doesn't distinguish *how* the dependency is used ("via API", "via sharing library", etc.). And doesn't imply "is part of". Also, if an API dependency is relevant, using `consumesApis` gives semantics that are more specific / meaningful in API-centric views. |
+| **`spec.dependencyOf`** | States that other components or resources depend on this component. | Use to declare the inverse of `dependsOn` from the dependency's catalog. | It does not imply a composition or API relationship. |
 
 ## Usage
 
@@ -74,6 +75,7 @@ spec:
   consumesApis:
     - component:artist-api
   dependsOn:
+    - component:artist-common
     - resource:artists-db
 ```
 

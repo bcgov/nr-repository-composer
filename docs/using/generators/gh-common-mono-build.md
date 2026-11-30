@@ -5,9 +5,10 @@ reads all component `catalog-info.yaml` files defined in the root location entit
 and creates a single build workflow that coordinates the building of all
 components.
 
-The generator automatically determines the correct build order by analyzing
-`spec.subcomponentOf` relationships between components. If a component is a
-subcomponent of another, it will be built first to satisfy the build dependency.
+The generator determines build order from `spec.dependsOn` and
+`spec.dependencyOf` relationships between components. A dependency is built
+before the component that depends on it. `spec.subcomponentOf` describes
+composition and does not affect build order.
 
 The generated workflow file appears in `.github/workflows/build-release.yaml` and
 delegates to each component's individual build workflow while managing job
@@ -26,11 +27,14 @@ This generator takes no prompts. It reads the root location entity created by
 `backstage-location` and derives its workflow from:
 
 - `spec.targets` — the list of component `catalog-info.yaml` files to build.
-- `spec.subcomponentOf` — used to compute build order; a subcomponent is built
-   before the component it belongs to.
+- `spec.dependsOn` — component dependencies to build first.
+- `spec.dependencyOf` — components that must be built after this component.
 
-If a component's `subcomponentOf` references a name not present in `spec.targets`,
-the generator fails with a "not found in mono-repo" error.
+References must include the entity kind, such as `component:library` or
+`component:team/library`. The namespace defaults to the referring component's
+namespace (or `default`). References to resources and components outside
+`spec.targets` do not create build jobs. Duplicate relationships are included
+only once; circular dependencies cause an error.
 
 **Suggested Next Steps:**
 

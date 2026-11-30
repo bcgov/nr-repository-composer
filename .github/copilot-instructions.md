@@ -234,7 +234,7 @@ cd ..
 - Root has Location entity (`backstage-location` generator)
 - Each component has Component entity (`backstage` generator)
 - Build orchestration uses `gh-common-mono-build` generator
-- Reads `spec.subcomponentOf` for build order
+- Reads component `spec.dependsOn` and `spec.dependencyOf` for build order
 
 ## Code Style
 

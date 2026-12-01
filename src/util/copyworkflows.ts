@@ -187,17 +187,10 @@ export function copyCommonDeploymentConfigWorkflow(
   answers,
   additionalPaths: string[] = [],
 ) {
-  const relativePath = relativeGitPath();
+  generator.writingBackstage(); // Write the answers before checking the files on disk
   const services = scanRepositoryForComponents();
   const allPaths = new Set(additionalPaths);
   allPaths.add('catalog-info.yaml'); // Always include root catalog-info.yaml for scanning
-  if (answers.deploymentConfigPaths) {
-    String(answers.deploymentConfigPaths)
-      .split(',')
-      .map((p) => path.join(relativePath, p.trim()))
-      .filter(Boolean)
-      .forEach((p) => allPaths.add(p));
-  }
   for (const service of services) {
     const configPaths = service.composerDoc.getIn([
       'spec',

@@ -40,7 +40,7 @@ describe('copyCommonDeploymentConfigWorkflow', () => {
     const generator = {
       fs: { copyTpl },
       templatePath: (template: string) => template,
-      writingBackstage: () => true ,
+      writingBackstage: () => true,
     };
 
     copyCommonDeploymentConfigWorkflow('', generator, {});

@@ -187,6 +187,7 @@ export function copyCommonDeploymentConfigWorkflow(
   answers,
   additionalPaths: string[] = [],
 ) {
+  generator.writingBackstage(); // Write the answers before checking the files on disk
   const services = scanRepositoryForComponents();
   const allPaths = new Set(additionalPaths);
   allPaths.add('catalog-info.yaml'); // Always include root catalog-info.yaml for scanning
@@ -349,9 +350,9 @@ export function updateReadmeWithPipelineGuide(generator) {
   const services = scanRepositoryForComponents();
 
   const templateData = {
-    hasMavenBuild: services.some((s) =>
-      hasGeneratorInDoc(s.composerDoc, 'gh-maven-build'),
-    ),
+    hasMavenBuild:
+      generator._getGeneratorName() == 'gh-maven-build' ||
+      services.some((s) => hasGeneratorInDoc(s.composerDoc, 'gh-maven-build')),
     services,
     isMonorepo: services.length > 1,
   };

@@ -28,6 +28,8 @@ const templateData = {
   pomRoot: '',
   mavenArtifactModule: '',
   mavenLibraryModules: [],
+  mavenPublishManualSnapshots: false,
+  mavenPublishPrSnapshots: false,
   javaVersion: '17',
   mavenBuildCommand: 'verify',
   ociArtifacts: [],

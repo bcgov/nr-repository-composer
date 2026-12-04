@@ -2,6 +2,7 @@ import * as fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { runInNewContext } from 'node:vm';
 import ejs from 'ejs';
 import { parse } from 'yaml';
 import MavenBuildGenerator from './index.js';
@@ -9,6 +10,8 @@ import { BackstageStorage } from '../util/backstage.storage.js';
 import {
   PROMPT_MAVEN_ARTIFACT_MODULE,
   PROMPT_MAVEN_LIBRARY_MODULES,
+  PROMPT_MAVEN_MANUAL_SNAPSHOTS,
+  PROMPT_MAVEN_PR_SNAPSHOTS,
 } from '../util/prompts.js';
 
 jest.mock('yeoman-generator', () => ({
@@ -39,6 +42,8 @@ const defaults = {
   pomRoot: './',
   mavenArtifactModule: '',
   mavenLibraryModules: [],
+  mavenPublishManualSnapshots: false,
+  mavenPublishPrSnapshots: false,
   javaVersion: '21',
   mavenBuildCommand: '--batch-mode clean package',
   ociArtifacts: [],
@@ -81,7 +86,7 @@ describe('opt-in Maven publishing', () => {
       (step) => step.name === 'Publish Maven libraries',
     );
     expect(publish.if).toBe(
-      "${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') }}",
+      "${{ (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) }}",
     );
     expect(publish.run).toContain(
       "--projects '.,rest-client,rest-common,model'",
@@ -151,6 +156,36 @@ describe('opt-in Maven publishing', () => {
   });
 
   it.each([
+    ['', './', './pom.xml'],
+    ['backend', './', './backend/pom.xml'],
+    ['backend', './reactor/', './backend/reactor/pom.xml'],
+    ['backend', 'reactor', './backend/reactor/pom.xml'],
+  ])(
+    'uses the normalized POM path for component %s and POM root %s',
+    (relativePath, pomRoot, expectedPath) => {
+      const options = {
+        relativePath,
+        pomRoot,
+        mavenArtifactModule: 'endpoints',
+        mavenLibraryModules: ['client'],
+      };
+      const steps = render(options).jobs['build-publish'].steps;
+      expect(
+        steps.find((step) => step.name === 'Set build output parameters').run,
+      ).toContain(`--file "${expectedPath}"`);
+      expect(
+        steps.find((step) => step.name === 'Publish Maven libraries').run,
+      ).toContain(`--file '${expectedPath}'`);
+      const librarySteps = render({ ...options, type: 'library' }).jobs[
+        'build-publish'
+      ].steps;
+      expect(
+        librarySteps.find((step) => step.name === 'Build library reactor').run,
+      ).toContain(`--file '${expectedPath}'`);
+    },
+  );
+
+  it.each([
     '../model',
     'a/../../b',
     'client;echo bad',
@@ -197,15 +232,329 @@ describe('opt-in Maven publishing', () => {
     }
   });
 
-  it('rejects adding a second publishing path to an existing library build', () => {
+  it.each(['mavenPublishManualSnapshots', 'mavenPublishPrSnapshots'])(
+    'requires selected modules for application snapshots with %s',
+    (option) => {
+      const generator = Object.assign(
+        Object.create(MavenBuildGenerator.prototype),
+        {
+          answers: {
+            ...defaults,
+            mavenLibraryModules: '',
+            [option]: true,
+          },
+        },
+      );
+      expect(() => generator._postPrompt()).toThrow(
+        'requires mavenLibraryModules',
+      );
+    },
+  );
+
+  it('rejects non-boolean stored snapshot options', () => {
     const generator = Object.assign(
       Object.create(MavenBuildGenerator.prototype),
       {
-        answers: { ...defaults, type: 'library', mavenLibraryModules: 'model' },
+        answers: {
+          ...defaults,
+          mavenLibraryModules: 'model',
+          mavenPublishManualSnapshots: 'false',
+        },
       },
     );
-    expect(() => generator._postPrompt()).toThrow('library builds already use');
+    expect(() => generator._postPrompt()).toThrow(
+      'mavenPublishManualSnapshots: Use true or false',
+    );
   });
+
+  it('publishes selected library modules from the configured POM root without the legacy deploy', () => {
+    const workflow = render({
+      type: 'library',
+      relativePath: 'libraries/core',
+      pomRoot: 'reactor',
+      mavenLibraryModules: ['api', 'model'],
+      mavenPublishManualSnapshots: true,
+    });
+    const steps = workflow.jobs['build-publish'].steps;
+    const build = steps.find((step) => step.name === 'Build library reactor');
+    const publish = steps.find(
+      (step) => step.name === 'Publish Maven libraries',
+    );
+    expect(build.run).toContain("--file './libraries/core/reactor/pom.xml'");
+    expect(build.run).toContain("--projects '.,api,model'");
+    expect(publish.run).toContain("--file './libraries/core/reactor/pom.xml'");
+    expect(publish.run).toContain("--projects '.,api,model'");
+    expect(publish.if).toContain("github.event_name == 'workflow_dispatch'");
+    expect(publish.if).toContain("startsWith(github.ref, 'refs/heads/')");
+    expect(
+      steps.find((step) => step.name === 'Publish library artifact'),
+    ).toBeUndefined();
+    expect(
+      steps.find((step) => step.id === 'version-detect').with.MANUAL_SNAPSHOT,
+    ).toBe('true');
+  });
+
+  it('publishes only the root for a standalone library with manual snapshots', () => {
+    const steps = render({
+      type: 'library',
+      mavenPublishManualSnapshots: true,
+    }).jobs['build-publish'].steps;
+    expect(
+      steps.find((step) => step.name === 'Build library reactor').run,
+    ).toContain("--projects '.'");
+    expect(
+      steps.find((step) => step.name === 'Publish Maven libraries').run,
+    ).toContain("--projects '.'");
+  });
+
+  it('keeps existing library deploy commands when the new options are disabled', () => {
+    const workflow = render({
+      type: 'library',
+      mavenBuildCommand: '--batch-mode clean deploy',
+    });
+    const steps = workflow.jobs['build-publish'].steps;
+    expect(
+      steps.find((step) => step.name === 'Publish library artifact').run,
+    ).toContain('--batch-mode clean deploy');
+    expect(
+      steps.find((step) => step.name === 'Publish Maven libraries'),
+    ).toBeUndefined();
+    expect(
+      steps.find((step) => step.id === 'version-detect').with.MANUAL_SNAPSHOT,
+    ).toBeUndefined();
+  });
+
+  it('uses the same manual snapshot version for an application and its selected libraries', () => {
+    const workflow = render({
+      mavenArtifactModule: 'endpoints',
+      mavenLibraryModules: ['client'],
+      mavenPublishManualSnapshots: true,
+    });
+    const steps = workflow.jobs['build-publish'].steps;
+    expect(
+      steps.find((step) => step.id === 'version-detect').with.MANUAL_SNAPSHOT,
+    ).toBe('true');
+    expect(
+      steps.find((step) => step.name === 'Publish Maven libraries').if,
+    ).toContain("github.event_name == 'workflow_dispatch'");
+    expect(
+      steps.find((step) => step.name === 'Build artifact').env.VERSION,
+    ).toBe(
+      steps.find((step) => step.name === 'Publish Maven libraries').env.VERSION,
+    );
+  });
+
+  it.each([
+    [
+      'pull_request',
+      'synchronize',
+      'main',
+      'bcgov/demo',
+      'refs/pull/42/merge',
+      true,
+    ],
+    [
+      'pull_request',
+      'synchronize',
+      'main',
+      'other/demo',
+      'refs/pull/42/merge',
+      false,
+    ],
+    [
+      'pull_request',
+      'synchronize',
+      'develop',
+      'bcgov/demo',
+      'refs/pull/42/merge',
+      false,
+    ],
+    [
+      'pull_request',
+      'opened',
+      'main',
+      'bcgov/demo',
+      'refs/pull/42/merge',
+      false,
+    ],
+    [
+      'pull_request',
+      'reopened',
+      'main',
+      'bcgov/demo',
+      'refs/pull/42/merge',
+      false,
+    ],
+    ['push', '', '', '', 'refs/heads/main', false],
+    ['push', '', '', '', 'refs/tags/v1.15.0', true],
+    ['workflow_dispatch', '', '', '', 'refs/heads/feature', true],
+    ['workflow_dispatch', '', '', '', 'refs/tags/v1.15.0', false],
+  ])(
+    'gates publication for %s %s targeting %s from %s at %s',
+    (eventName, action, baseRef, headRepo, ref, expected) => {
+      const step = render({
+        mavenLibraryModules: ['client'],
+        mavenPublishManualSnapshots: true,
+        mavenPublishPrSnapshots: true,
+      }).jobs['build-publish'].steps.find(
+        (item) => item.name === 'Publish Maven libraries',
+      );
+      const github = {
+        event_name: eventName,
+        ref,
+        repository: 'bcgov/demo',
+        event: {
+          action,
+          pull_request: {
+            base: { ref: baseRef },
+            head: { repo: { full_name: headRepo } },
+          },
+        },
+      };
+      expect(
+        runInNewContext(step.if.slice(3, -2), {
+          github,
+          startsWith: (value: string, prefix: string) =>
+            value.startsWith(prefix),
+        }),
+      ).toBe(expected);
+    },
+  );
+
+  it('enables PR snapshots independently from manual snapshots', () => {
+    const steps = render({
+      type: 'library',
+      mavenPublishPrSnapshots: true,
+    }).jobs['build-publish'].steps;
+    const version = steps.find((step) => step.id === 'version-detect');
+    const publish = steps.find(
+      (step) => step.name === 'Publish Maven libraries',
+    );
+    expect(version.with.STANDARD_SNAPSHOT).toBe('true');
+    expect(version.with.MANUAL_SNAPSHOT).toBeUndefined();
+    expect(publish.if).toContain("github.event.action == 'synchronize'");
+    expect(publish.if).not.toContain('workflow_dispatch');
+    expect(publish.run).toContain("--projects '.'");
+  });
+
+  it('does not publish PR snapshots when only manual snapshots are enabled', () => {
+    const publish = render({
+      mavenLibraryModules: ['client'],
+      mavenPublishManualSnapshots: true,
+    }).jobs['build-publish'].steps.find(
+      (step) => step.name === 'Publish Maven libraries',
+    );
+    expect(publish.if).not.toContain('pull_request');
+  });
+
+  it('checks out a manual branch without requiring a pull request', () => {
+    const actionTemplate = fs.readFileSync(
+      path.resolve('src/util/gh-workflow-template/version-detect.yaml'),
+      'utf8',
+    );
+    const action = parse(
+      ejs.render(actionTemplate, { gitHubProjectSlug: 'bcgov/demo' }),
+    );
+    const lookup = action.runs.steps.find(
+      (step) => step.id === 'lookup-pr-merge-ref',
+    );
+    const directory = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'maven-manual-version-'),
+    );
+    try {
+      const output = path.join(directory, 'output');
+      const script = lookup.run
+        .replaceAll('${{ github.ref_type }}', 'branch')
+        .replaceAll("${{ github.ref_name != 'main' }}", 'true')
+        .replaceAll('${{ github.ref_name }}', 'feature/test')
+        .replaceAll('${{ github.head_ref || github.ref_name }}', 'feature/test')
+        .replaceAll('${{ inputs.GITHUB_TOKEN }}', 'unused');
+      const result = spawnSync('bash', ['-e', '-c', script], {
+        env: {
+          ...process.env,
+          MANUAL_SNAPSHOT: 'true',
+          EVENT_NAME: 'workflow_dispatch',
+          REF_TYPE: 'branch',
+          GITHUB_REF: 'refs/heads/feature/test',
+          GITHUB_OUTPUT: output,
+        },
+        encoding: 'utf8',
+      });
+      expect(result.status).toBe(0);
+      expect(fs.readFileSync(output, 'utf8')).toContain(
+        'checkout_ref=refs/heads/feature/test',
+      );
+    } finally {
+      fs.rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  it.each([
+    ['true', 'false', 'false', 'feature/test', '', '1.15.0-SNAPSHOT'],
+    ['true', 'false', 'false', 'main', 'main', '1.15.0-SNAPSHOT'],
+    ['true', 'false', 'false', '42/merge', '42', '1.15.0-SNAPSHOT'],
+    ['true', 'false', 'true', 'v1.16.0', 'v1.16.0', '1.16.0'],
+    ['false', 'true', 'false', '42/merge', '42', '1.15.0-SNAPSHOT'],
+    ['false', 'true', 'true', 'v1.16.0', 'v1.16.0', '1.16.0'],
+    ['false', 'false', 'false', '42/merge', '42', '1.15.0-42-SNAPSHOT'],
+    ['false', 'false', 'true', 'v1.16.0', 'v1.16.0', '1.16.0'],
+  ])(
+    'detects version with manual=%s, standard=%s, release=%s, ref=%s',
+    (
+      manualSnapshot,
+      standardSnapshot,
+      isRelease,
+      refName,
+      modifier,
+      expectedVersion,
+    ) => {
+      const actionTemplate = fs.readFileSync(
+        path.resolve('src/util/gh-workflow-template/version-detect.yaml'),
+        'utf8',
+      );
+      const action = parse(
+        ejs.render(actionTemplate, { gitHubProjectSlug: 'bcgov/demo' }),
+      );
+      const setVersion = action.runs.steps.find(
+        (step) => step.id === 'set-version',
+      );
+      expect(setVersion.env.MANUAL_SNAPSHOT).toBe(
+        '${{ inputs.MANUAL_SNAPSHOT }}',
+      );
+      expect(setVersion.env.STANDARD_SNAPSHOT).toBe(
+        '${{ inputs.STANDARD_SNAPSHOT }}',
+      );
+      const directory = fs.mkdtempSync(
+        path.join(os.tmpdir(), 'maven-version-'),
+      );
+      try {
+        const output = path.join(directory, 'output');
+        const versionScript = setVersion.run
+          .replaceAll("${{ startsWith(github.ref, 'refs/tags/v') }}", isRelease)
+          .replaceAll('${{ github.ref_name }}', refName)
+          .replaceAll(
+            '${{ steps.lookup-pr-merge-ref.outputs.version_modifier }}',
+            modifier,
+          );
+        const result = spawnSync('bash', ['-e', '-c', versionScript], {
+          env: {
+            ...process.env,
+            DEFAULT_VERSION: '1.15.0-SNAPSHOT',
+            MANUAL_SNAPSHOT: manualSnapshot,
+            STANDARD_SNAPSHOT: standardSnapshot,
+            GITHUB_OUTPUT: output,
+          },
+          encoding: 'utf8',
+        });
+        expect(result.status).toBe(0);
+        expect(fs.readFileSync(output, 'utf8').trim()).toBe(
+          `version=${expectedVersion}`,
+        );
+      } finally {
+        fs.rmSync(directory, { recursive: true, force: true });
+      }
+    },
+  );
 
   it('restores optional defaults for old catalogs and round-trips module choices', () => {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'maven-catalog-'));
@@ -224,14 +573,20 @@ describe('opt-in Maven publishing', () => {
       const questions = [
         PROMPT_MAVEN_ARTIFACT_MODULE,
         PROMPT_MAVEN_LIBRARY_MODULES,
+        PROMPT_MAVEN_MANUAL_SNAPSHOTS,
+        PROMPT_MAVEN_PR_SNAPSHOTS,
       ];
       storage.processAssumeDefaultValue(questions, false);
       expect(storage.getAnswers()).toMatchObject({
         mavenArtifactModule: '',
         mavenLibraryModules: '',
+        mavenPublishManualSnapshots: false,
+        mavenPublishPrSnapshots: false,
       });
       storage.set('mavenArtifactModule', 'endpoints');
       storage.set('mavenLibraryModules', 'client,common,model');
+      storage.set('mavenPublishManualSnapshots', true);
+      storage.set('mavenPublishPrSnapshots', true);
       storage.save();
       expect(
         new BackstageStorage(
@@ -243,6 +598,8 @@ describe('opt-in Maven publishing', () => {
       ).toMatchObject({
         mavenArtifactModule: 'endpoints',
         mavenLibraryModules: 'client,common,model',
+        mavenPublishManualSnapshots: true,
+        mavenPublishPrSnapshots: true,
       });
     } finally {
       fs.rmSync(directory, { recursive: true, force: true });

@@ -22,6 +22,8 @@ import {
   PROMPT_MAVEN_BUILD_COMMAND,
   PROMPT_MAVEN_ARTIFACT_MODULE,
   PROMPT_MAVEN_LIBRARY_MODULES,
+  PROMPT_MAVEN_MANUAL_SNAPSHOTS,
+  PROMPT_MAVEN_PR_SNAPSHOTS,
   PROMPT_OCI_ARTIFACTS,
   PROMPT_PUBLISH_ARTIFACT_SUFFIX,
   PROMPT_PUBLISH_BASE_DIRECTORY,
@@ -47,6 +49,8 @@ const questions = [
   PROMPT_POM_ROOT,
   PROMPT_MAVEN_ARTIFACT_MODULE,
   PROMPT_MAVEN_LIBRARY_MODULES,
+  PROMPT_MAVEN_MANUAL_SNAPSHOTS,
+  PROMPT_MAVEN_PR_SNAPSHOTS,
   PROMPT_OCI_ARTIFACTS,
   {
     ...PROMPT_PUBLISH_ARTIFACT_SUFFIX,
@@ -106,15 +110,22 @@ export default class extends BaseGenerator {
     for (const question of [
       PROMPT_MAVEN_ARTIFACT_MODULE,
       PROMPT_MAVEN_LIBRARY_MODULES,
+      PROMPT_MAVEN_MANUAL_SNAPSHOTS,
+      PROMPT_MAVEN_PR_SNAPSHOTS,
     ]) {
       const result = question.validate(this.answers[question.name]);
       if (result !== true) {
         throw new Error(`${question.name}: ${result}`);
       }
     }
-    if (this.answers.type === 'library' && this.answers.mavenLibraryModules) {
+    if (
+      this.answers.type !== 'library' &&
+      (this.answers.mavenPublishManualSnapshots ||
+        this.answers.mavenPublishPrSnapshots) &&
+      !this.answers.mavenLibraryModules
+    ) {
       throw new Error(
-        'mavenLibraryModules adds publishing to application builds; library builds already use mavenBuildCommand to deploy.',
+        'Maven snapshot publishing requires mavenLibraryModules for application builds.',
       );
     }
   }
@@ -153,6 +164,8 @@ export default class extends BaseGenerator {
           .split(',')
           .map((module) => module.trim())
           .filter(Boolean),
+        mavenPublishManualSnapshots: this.answers.mavenPublishManualSnapshots,
+        mavenPublishPrSnapshots: this.answers.mavenPublishPrSnapshots,
         javaVersion: this.answers.javaVersion,
         javaPattern: this.answers.javaPattern,
         unitTestsPath: this.answers.unitTestsPath,

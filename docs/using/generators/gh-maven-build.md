@@ -26,7 +26,7 @@ which should contain the `catalog-info.yaml` for it.
 | Prompt | Affects |
 | --- | --- |
 | **Project / Service** | Identifiers for the build; `Service` names the generated workflow. |
-| **Type** | `service`, `website`, or `library`. A `library` skips packaging/publishing (only `deploy` runs). |
+| **Type** | `service`, `website`, or `library`. Applications publish an OCI artifact; library components use Maven publishing. |
 | **License** | SPDX license (default `Apache-2.0`) embedded in the build. |
 | **Client ID** | Selects the Broker JWT secret. A blank Client ID supplies an empty token, just like an unset secret. |
 | **GitHub Slug** | `<organization>/<repository>`; pre-filled from the git remote. |
@@ -34,7 +34,9 @@ which should contain the `catalog-info.yaml` for it.
 | **Java pattern** | `SpringBoot`, `Tomcat`, or `unknown` (default `SpringBoot`) — shapes the packaged artifact. |
 | **POM root** | Path to `pom.xml` relative to the component root (default `./`). |
 | **Application Maven module** | `mavenArtifactModule`: child module path under the POM root for OCI metadata and WAR/JAR selection. Blank retains root-POM selection. The build command still builds the reactor. |
-| **Maven library modules** | `mavenLibraryModules`: comma-separated paths under the component root; blank (default) disables additional publishing. Publishes selected modules and the component parent POM on `v*` tag pushes only. |
+| **Maven library modules** | `mavenLibraryModules`: comma-separated paths under the POM root. Publishes the selected modules and root POM on `v*` tag pushes. Blank preserves existing publishing behavior unless snapshots are enabled for a library. |
+| **Manual Maven snapshots** | `mavenPublishManualSnapshots`: opt in to publishing on manual branch builds as well as `v*` tag pushes; default `false`. |
+| **PR Maven snapshots** | `mavenPublishPrSnapshots`: opt in to publishing on pushes to same-repository PRs targeting `main`; default `false`. |
 | **Published files/folders** | Artifact contents to publish (default `.`); skipped for `library` type. |
 | **Base publish directory** | Directory under the component root where the package is staged (default `dist`); skipped for `library` type. |
 | **OCI Artifacts** | JSON array of `[{"artifact":...,"output":...}]` static assets pulled from other builds (see [OCI Artifacts](../oci-artifacts.md#static-assets)). |
@@ -56,14 +58,13 @@ Keep the component's type as `service`. For example, set these answers in
 spec:
   answers:
     mavenArtifactModule: api-rest-endpoints
-    mavenLibraryModules: api-rest-client,api-rest-common,model
+    mavenLibraryModules: api-rest-client,api-rest-common,api-rest-model
 ```
 
 Regenerate with `gh-maven-build --headless --force`. The existing application
-build, OCI publication, and workflow triggers remain in place. The additional
-Maven step runs **only on push events for `v*` tags**, not pull requests, main
-pushes, or manual dispatch (including dispatch on a tag). It selects the component
-root (`.`) and exactly the listed modules, not `--also-make`, so application-only
+build, OCI publication, and workflow triggers remain in place. By default, the
+additional Maven step runs **only on push events for `v*` tags**. It selects the
+POM root (`.`) and exactly the listed modules, not `--also-make`, so application-only
 modules are not deployed. Include all reactor dependencies and any intermediate
 parent POM modules explicitly. The root parent POM is always included.
 
@@ -89,9 +90,50 @@ token for uploads. This generator does not provision cross-repository credential
 Libraries using private Artifactory dependencies also require the configured
 Artifactory build secrets.
 
-Existing `type: library` projects retain their original build/deploy command;
-`mavenLibraryModules` is for the additional application publishing path, not a
-replacement for that command.
+### Library components
+
+For `type: library`, setting `mavenLibraryModules` opts into the same selected
+reactor publishing path. The selected reactor is packaged on builds and
+published on `v*` tag pushes; the existing `mavenBuildCommand` is not run in
+this mode. Leave the list blank and both snapshot options disabled to retain the
+existing library build/deploy command and its triggers. For a single-module
+library, enabling either snapshot option with a blank list selects only the root POM
+and its artifact. For a multi-module library, explicitly list the child modules
+to publish.
+
+### Manual development snapshots
+
+Set `mavenPublishManualSnapshots: true` in `catalog-composer.yaml` and
+regenerate to also publish the selected Maven artifacts when the workflow is
+manually dispatched on a branch. For applications, `mavenLibraryModules` must
+be set; the normal application build and OCI publication still run. For library
+components, this option selects the root and any listed modules, replacing the
+legacy library deployment command. Manual dispatch on a tag and main pushes do
+not publish Maven libraries through this selected path.
+
+The manually selected branch is checked out directly, without requiring an open
+pull request. With this option enabled, all non-release builds use the standard
+`<DEFAULT_VERSION>-SNAPSHOT` version, for example `1.15.0-SNAPSHOT`; pushes of
+`v*` tags use the tag version. The application OCI artifact, if any, uses the
+same version, so builds from different branches can replace the same OCI tag.
+In a monorepo, the caller must dispatch the reusable component workflow and grant
+`packages: write`. The development team owns snapshot retention and cleanup.
+
+### Pull request snapshots
+
+Set `mavenPublishPrSnapshots: true` and regenerate to publish the same standard
+snapshot when a push updates an open PR targeting `main`. PR creation and
+reopening alone do not publish. Fork PRs are excluded because they cannot be
+trusted with publication credentials. The workflow builds the PR merge commit,
+not the branch head alone. For application builds, select the library modules;
+for libraries, a blank list selects only the root. This option is independent of
+manual snapshot publishing and also uses the default snapshot version for all
+non-release builds.
+
+PRs share the same Maven snapshot version and OCI tag. Concurrent builds can
+replace those artifacts, and the Maven deployment is not atomic across modules.
+In a monorepo, the caller must invoke the component workflow for PR updates and
+grant `packages: write`.
 
 Maven release versions cannot be overwritten. Use a new version/tag for a new
 release; a tag rebuild may fail when its Maven version already exists. Deployment

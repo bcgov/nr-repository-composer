@@ -56,6 +56,49 @@ function render(overrides = {}) {
 }
 
 describe('opt-in Maven publishing', () => {
+  it.each(['service', 'website', 'library'])(
+    'preserves existing Maven credentials for %s without module selection',
+    (type) => {
+      const steps = render({ type }).jobs['build-publish'].steps;
+      const metadata = steps.find(
+        (step) => step.name === 'Set build output parameters',
+      );
+      const build = steps.find((step) => step.name === 'Build artifact');
+      const legacyLibrary = steps.find(
+        (step) => step.name === 'Publish library artifact',
+      );
+      expect(metadata.env).toEqual({
+        VERSION: '${{ steps.version-detect.outputs.version }}',
+      });
+      expect(build.env.GITHUB_TOKEN).toBe('${{ secrets.GITHUB_TOKEN }}');
+      expect(build.env.GITHUB_USERNAME).toBeUndefined();
+      expect(legacyLibrary.env.GITHUB_TOKEN).toBe(
+        '${{ secrets.GITHUB_TOKEN }}',
+      );
+      expect(legacyLibrary.env.GITHUB_USERNAME).toBeUndefined();
+    },
+  );
+
+  it.each([
+    { mavenArtifactModule: 'endpoints' },
+    { mavenLibraryModules: ['client'] },
+    { type: 'library', mavenPublishManualSnapshots: true },
+  ])('supplies Maven credentials for selected modules: %o', (options) => {
+    const steps = render(options).jobs['build-publish'].steps;
+    for (const name of ['Set build output parameters', 'Build artifact']) {
+      const env = steps.find((step) => step.name === name).env;
+      expect(env.GITHUB_USERNAME).toBe('${{ github.actor }}');
+      expect(env.GITHUB_TOKEN).toBe('${{ secrets.GITHUB_TOKEN }}');
+    }
+    const publish = steps.find(
+      (step) => step.name === 'Publish Maven libraries',
+    );
+    if (publish) {
+      expect(publish.env.GITHUB_USERNAME).toBe('${{ github.actor }}');
+      expect(publish.env.GITHUB_TOKEN).toBe('${{ secrets.GITHUB_TOKEN }}');
+    }
+  });
+
   it.each(['service', 'library'])(
     'leaves existing %s publishing unchanged when disabled',
     (type) => {

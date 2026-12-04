@@ -80,6 +80,11 @@ so deployed parent references are usable outside the reactor. Extra Maven build
 arguments/profiles from `mavenBuildCommand` are not inherited by this step;
 required library configuration must be in the POMs.
 
+When an application module or library publishing is selected, the metadata and
+build steps also receive `GITHUB_USERNAME` and `GITHUB_TOKEN` for Maven
+resolution. Without either selection, their existing credential environment is
+unchanged. This does not grant access to dependencies in other repositories.
+
 Private Maven dependencies in other repositories need separate, approved
 download credentials if the workflow token cannot access them. Maven packages
 inherit the producing repository's permissions; the granular per-package

@@ -1,5 +1,6 @@
 <%
 const selectedLibraryPublishing = mavenLibraryModules.length > 0 || (type === 'library' && (mavenPublishManualSnapshots || mavenPublishPrSnapshots));
+const usesMavenModuleSelection = Boolean(mavenArtifactModule) || selectedLibraryPublishing;
 const pomDirectory = [relativePath, pomRoot].flatMap(part => part.split('/')).filter(part => part && part !== '.').join('/');
 const reactorPomPath = './' + (pomDirectory ? pomDirectory + '/' : '') + 'pom.xml';
 -%>
@@ -126,8 +127,10 @@ jobs:
           echo "build_guid=uuid::$(uuidgen)" >> $GITHUB_OUTPUT
         env:
           VERSION: ${{ steps.version-detect.outputs.version }}
+<% if (usesMavenModuleSelection) { -%>
           GITHUB_USERNAME: ${{ github.actor }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+<% } -%>
       - name: Build intention
         if: ${{ env.BROKER_ENABLED == 'true' }}
         run: sh ./.github/workflows/build-intention-<%= serviceName %>.sh
@@ -179,7 +182,9 @@ jobs:
           mkdir -p "$PACKAGE_DIR"
           unzip -o "$ARTIFACT_FILE" -d "$PACKAGE_DIR"
         env:
+<% if (usesMavenModuleSelection) { -%>
           GITHUB_USERNAME: ${{ github.actor }}
+<% } -%>
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 <% if (toolsBuildSecrets) { for (const secret of toolsBuildSecrets.split(',')) { -%>
           <%= secret.toUpperCase() %>: ${{ secrets.<%= secret.toUpperCase() %> }}
@@ -265,7 +270,9 @@ jobs:
           ./mvnw <%= mavenBuildCommand %> -Dpublish.dir="$PACKAGE_DIR"
         env:
           VERSION: ${{ steps.version-detect.outputs.version }}
+<% if (usesMavenModuleSelection) { -%>
           GITHUB_USERNAME: ${{ github.actor }}
+<% } -%>
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 <% if (toolsBuildSecrets) { for (const secret of toolsBuildSecrets.split(',')) { -%>
           <%= secret.toUpperCase() %>: ${{ secrets.<%= secret.toUpperCase() %> }}

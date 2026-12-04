@@ -6,4 +6,14 @@ The NR Repository Composer populates repositories with files for building, deplo
 
 GitHub Node.js, Maven, and Docker builds warn and continue without Broker release checks or intention recording when their Broker secret is empty or token validation fails (including invalid/expired tokens, connection errors, and unsuccessful HTTP responses). A blank Client ID also supplies an empty token. Node.js and Maven builds use `ubuntu-latest` in this case; deployments still require successful Broker token validation.
 
+The `gh-maven-build` generator supports selected Maven library publishing for
+library components and alongside application OCI publishing. Set
+`mavenLibraryModules` to module paths under the POM root to publish them and the
+root POM to GitHub Packages on `v*` tag pushes. Opt into
+`mavenPublishManualSnapshots` for manual branch builds. Existing publishing is
+unchanged when both options are disabled. Set `mavenArtifactModule` when the
+application WAR/JAR is produced by a child module. See the
+[Maven generator guide](docs/using/generators/gh-maven-build.md) for prerequisites,
+consumer repositories, and authentication.
+
 Developers wanting to add new generators or make changes to existing ones should clone this repository and run the tool using Node.js. The composer uses [catalog entities](https://backstage.io/docs/features/software-catalog/descriptor-format) from [Backstage Software Catalog](https://backstage.io/docs/features/software-catalog/) to catalog the repository based on prompts given when running a generator. The composer is built using [Yeoman](http://yeoman.io).

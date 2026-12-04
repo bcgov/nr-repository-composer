@@ -20,6 +20,10 @@ import {
   PROMPT_LICENSE,
   PROMPT_GITHUB_PROJECT_SLUG,
   PROMPT_MAVEN_BUILD_COMMAND,
+  PROMPT_MAVEN_ARTIFACT_MODULE,
+  PROMPT_MAVEN_LIBRARY_MODULES,
+  PROMPT_MAVEN_MANUAL_SNAPSHOTS,
+  PROMPT_MAVEN_PR_SNAPSHOTS,
   PROMPT_OCI_ARTIFACTS,
   PROMPT_PUBLISH_ARTIFACT_SUFFIX,
   PROMPT_PUBLISH_BASE_DIRECTORY,
@@ -43,6 +47,10 @@ const questions = [
   PROMPT_JAVA_VERSION,
   PROMPT_JAVA_PATTERN,
   PROMPT_POM_ROOT,
+  PROMPT_MAVEN_ARTIFACT_MODULE,
+  PROMPT_MAVEN_LIBRARY_MODULES,
+  PROMPT_MAVEN_MANUAL_SNAPSHOTS,
+  PROMPT_MAVEN_PR_SNAPSHOTS,
   PROMPT_OCI_ARTIFACTS,
   {
     ...PROMPT_PUBLISH_ARTIFACT_SUFFIX,
@@ -98,6 +106,30 @@ export default class extends BaseGenerator {
     return super.prompting();
   }
 
+  _postPrompt() {
+    for (const question of [
+      PROMPT_MAVEN_ARTIFACT_MODULE,
+      PROMPT_MAVEN_LIBRARY_MODULES,
+      PROMPT_MAVEN_MANUAL_SNAPSHOTS,
+      PROMPT_MAVEN_PR_SNAPSHOTS,
+    ]) {
+      const result = question.validate(this.answers[question.name]);
+      if (result !== true) {
+        throw new Error(`${question.name}: ${result}`);
+      }
+    }
+    if (
+      this.answers.type !== 'library' &&
+      (this.answers.mavenPublishManualSnapshots ||
+        this.answers.mavenPublishPrSnapshots) &&
+      !this.answers.mavenLibraryModules
+    ) {
+      throw new Error(
+        'Maven snapshot publishing requires mavenLibraryModules for application builds.',
+      );
+    }
+  }
+
   // Generate GitHub workflows and NR Broker intention files
   writingWorkflow() {
     const relativePath = relativeGitPath();
@@ -127,6 +159,13 @@ export default class extends BaseGenerator {
         artifactRepositoryPath: this.answers.artifactRepositoryPath,
         license: this.answers.license,
         pomRoot: this.answers.pomRoot,
+        mavenArtifactModule: this.answers.mavenArtifactModule,
+        mavenLibraryModules: this.answers.mavenLibraryModules
+          .split(',')
+          .map((module) => module.trim())
+          .filter(Boolean),
+        mavenPublishManualSnapshots: this.answers.mavenPublishManualSnapshots,
+        mavenPublishPrSnapshots: this.answers.mavenPublishPrSnapshots,
         javaVersion: this.answers.javaVersion,
         javaPattern: this.answers.javaPattern,
         unitTestsPath: this.answers.unitTestsPath,

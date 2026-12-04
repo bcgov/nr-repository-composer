@@ -420,6 +420,50 @@ export const PROMPT_MAVEN_BUILD_COMMAND: PromptQuestion = {
   name: 'mavenBuildCommand',
   message: 'Maven build arguments:',
 };
+const mavenModulePath =
+  /^[a-zA-Z0-9_][a-zA-Z0-9_.-]*(\/[a-zA-Z0-9_][a-zA-Z0-9_.-]*)*$/;
+export const PROMPT_MAVEN_ARTIFACT_MODULE: PromptQuestion = {
+  type: 'input',
+  name: 'mavenArtifactModule',
+  message: 'Application Maven module path (blank uses the POM root):',
+  default: '',
+  validate: (input) =>
+    (typeof input === 'string' &&
+      (input === '' || mavenModulePath.test(input))) ||
+    'Use a relative Maven module path without traversal or shell characters',
+};
+export const PROMPT_MAVEN_LIBRARY_MODULES: PromptQuestion = {
+  type: 'input',
+  name: 'mavenLibraryModules',
+  message:
+    'Maven library module paths to publish (comma-separated; blank uses existing behavior):',
+  default: '',
+  validate: (input) => {
+    if (input === '') return true;
+    if (typeof input !== 'string')
+      return 'Use a comma-separated string of module paths';
+    const modules = input.split(',').map((module) => module.trim());
+    return (
+      (modules.every((module) => mavenModulePath.test(module)) &&
+        new Set(modules).size === modules.length) ||
+      'Use unique, comma-separated relative module paths without traversal or shell characters'
+    );
+  },
+};
+export const PROMPT_MAVEN_MANUAL_SNAPSHOTS: PromptQuestion = {
+  type: 'confirm',
+  name: 'mavenPublishManualSnapshots',
+  message: 'Publish Maven snapshots when manually building a branch:',
+  default: false,
+  validate: (input) => typeof input === 'boolean' || 'Use true or false',
+};
+export const PROMPT_MAVEN_PR_SNAPSHOTS: PromptQuestion = {
+  type: 'confirm',
+  name: 'mavenPublishPrSnapshots',
+  message: 'Publish Maven snapshots on pushes to same-repository PRs:',
+  default: false,
+  validate: (input) => typeof input === 'boolean' || 'Use true or false',
+};
 export const PROMPT_DEPLOY_JASPER_REPORTS: PromptQuestion = {
   type: 'confirm',
   name: 'deployJasperReports',
@@ -813,6 +857,26 @@ export const PROMPT_TO_USAGE: Record<
   mavenBuildCommand: {
     description: 'Arguments to pass to mvn',
     example: 'clean deploy',
+  },
+  mavenArtifactModule: {
+    description:
+      'Application module path under the POM root, used for OCI artifact metadata and output selection. Blank preserves root-POM behavior.',
+    example: 'api-rest-endpoints',
+  },
+  mavenLibraryModules: {
+    description:
+      'Module paths under the POM root to publish with its parent POM to GitHub Packages. Blank preserves existing publishing behavior unless snapshots are enabled for a library.',
+    example: 'api-rest-client,api-rest-common,model',
+  },
+  mavenPublishManualSnapshots: {
+    description:
+      'Publish on manual branch builds and use the default snapshot version for all non-release builds.',
+    example: 'true',
+  },
+  mavenPublishPrSnapshots: {
+    description:
+      'Publish the default snapshot on pushes to same-repository pull requests targeting main.',
+    example: 'true',
   },
   toolsBuildSecrets: {
     description: 'Tools secrets used with builds (comma-separated)',

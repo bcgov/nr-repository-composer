@@ -203,6 +203,46 @@ export const pathToProps: PathToProp[] = [
     path: [
       'metadata',
       'annotations',
+      'playbook.io.nrs.gov.bc.ca/mavenArtifactModule',
+    ],
+    prop: 'mavenArtifactModule',
+    writeEmpty: false,
+    assumeDefaultValue: true,
+  },
+  {
+    path: [
+      'metadata',
+      'annotations',
+      'playbook.io.nrs.gov.bc.ca/mavenLibraryModules',
+    ],
+    prop: 'mavenLibraryModules',
+    writeEmpty: false,
+    assumeDefaultValue: true,
+  },
+  {
+    path: [
+      'metadata',
+      'annotations',
+      'playbook.io.nrs.gov.bc.ca/mavenPublishManualSnapshots',
+    ],
+    prop: 'mavenPublishManualSnapshots',
+    writeEmpty: false,
+    assumeDefaultValue: true,
+  },
+  {
+    path: [
+      'metadata',
+      'annotations',
+      'playbook.io.nrs.gov.bc.ca/mavenPublishPrSnapshots',
+    ],
+    prop: 'mavenPublishPrSnapshots',
+    writeEmpty: false,
+    assumeDefaultValue: true,
+  },
+  {
+    path: [
+      'metadata',
+      'annotations',
       'playbook.io.nrs.gov.bc.ca/mavenBuildCommand',
     ],
     prop: 'mavenBuildCommand',

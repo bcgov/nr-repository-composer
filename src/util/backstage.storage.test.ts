@@ -215,7 +215,9 @@ metadata:
 
     expect(
       storage.processAssumeDefaultValue([PROMPT_CUSTOM_RUNNER], false),
-    ).toContain(PROMPT_CUSTOM_RUNNER.name);
+    ).toEqual([PROMPT_CUSTOM_RUNNER.name]);
+    expect(storage.getAnswers()).not.toHaveProperty('mavenArtifactModule');
+    expect(storage.getAnswers()).not.toHaveProperty('mavenLibraryModules');
     expect(storage.getAnswers()[PROMPT_CUSTOM_RUNNER.name]).toBe(
       PROMPT_CUSTOM_RUNNER.default,
     );

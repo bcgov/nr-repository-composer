@@ -1,3 +1,9 @@
+<%
+const selectedLibraryPublishing = mavenLibraryModules.length > 0 || (type === 'library' && (mavenPublishManualSnapshots || mavenPublishPrSnapshots));
+const usesMavenModuleSelection = Boolean(mavenArtifactModule) || selectedLibraryPublishing;
+const pomDirectory = [relativePath, pomRoot].flatMap(part => part.split('/')).filter(part => part && part !== '.').join('/');
+const reactorPomPath = './' + (pomDirectory ? pomDirectory + '/' : '') + 'pom.xml';
+-%>
 name: Build and publish - <%= serviceName %>
 
 on:
@@ -82,6 +88,12 @@ jobs:
         with:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           DEFAULT_VERSION: ${{ env.DEFAULT_VERSION }}
+<% if (mavenPublishManualSnapshots) { -%>
+          MANUAL_SNAPSHOT: 'true'
+<% } -%>
+<% if (mavenPublishPrSnapshots) { -%>
+          STANDARD_SNAPSHOT: 'true'
+<% } -%>
       - name: Checkout repository
         uses: actions/checkout@v7
         with:
@@ -102,12 +114,23 @@ jobs:
         run: |
           source ./env.sh build ./<%= relativePath %> --skip-vault
           echo "project_version=${VERSION}" >> $GITHUB_OUTPUT
+<% if (mavenArtifactModule) { -%>
+          artifact_id="$(./mvnw --file "<%= reactorPomPath %>" --projects "<%= mavenArtifactModule %>" help:evaluate -Dexpression=project.artifactId -q -DforceStdout)"
+          package_type="$(./mvnw --file "<%= reactorPomPath %>" --projects "<%= mavenArtifactModule %>" help:evaluate -Dexpression=project.packaging -q -DforceStdout)"
+          echo "artifact_id=${artifact_id}" >> "$GITHUB_OUTPUT"
+          echo "package_type=${package_type}" >> "$GITHUB_OUTPUT"
+<% } else { -%>
           echo "artifact_id=$(./mvnw help:evaluate -Dexpression=project.artifactId -q -DforceStdout)" >> $GITHUB_OUTPUT
           echo "package_type=$(./mvnw help:evaluate -Dexpression=project.packaging -q -DforceStdout)" >> $GITHUB_OUTPUT
+<% } -%>
           echo "git_commit=$(git rev-parse --verify HEAD)" >> $GITHUB_OUTPUT
           echo "build_guid=uuid::$(uuidgen)" >> $GITHUB_OUTPUT
         env:
           VERSION: ${{ steps.version-detect.outputs.version }}
+<% if (usesMavenModuleSelection) { -%>
+          GITHUB_USERNAME: ${{ github.actor }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+<% } -%>
       - name: Build intention
         if: ${{ env.BROKER_ENABLED == 'true' }}
         run: sh ./.github/workflows/build-intention-<%= serviceName %>.sh
@@ -149,7 +172,7 @@ jobs:
           PACKAGE_DIR="${PUBLISH_DIR:-<%= publishDirectory %>}"
           PACKAGE_DIR="${PACKAGE_DIR%% *}"
           ./mvnw <%= mavenBuildCommand %> -Dpublish.dir="$PACKAGE_DIR"
-          ARTIFACT_ROOT="<%= (relativePath) ? './' + relativePath + '/': ''%><%= pomRoot %>"
+          ARTIFACT_ROOT="<%= (relativePath) ? './' + relativePath + '/': ''%><%= pomRoot %><%= mavenArtifactModule ? (pomRoot.endsWith('/') ? '' : '/') + mavenArtifactModule + '/' : '' %>"
           ARTIFACT_FILE="$ARTIFACT_ROOT""target/${ARTIFACT_ID}-${PROJECT_VERSION}.${PACKAGE_TYPE}"
           if [ ! -f "$ARTIFACT_FILE" ]; then
             echo "::error ::Expected Maven output not found: $ARTIFACT_FILE"
@@ -159,6 +182,9 @@ jobs:
           mkdir -p "$PACKAGE_DIR"
           unzip -o "$ARTIFACT_FILE" -d "$PACKAGE_DIR"
         env:
+<% if (usesMavenModuleSelection) { -%>
+          GITHUB_USERNAME: ${{ github.actor }}
+<% } -%>
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 <% if (toolsBuildSecrets) { for (const secret of toolsBuildSecrets.split(',')) { -%>
           <%= secret.toUpperCase() %>: ${{ secrets.<%= secret.toUpperCase() %> }}
@@ -194,6 +220,46 @@ jobs:
           ARTIFACT_SHA256: ${{ steps.publish-artifact.outputs.artifact_sha256 }}
           ARTIFACT_SIZE: ${{ steps.publish-artifact.outputs.artifact_size }}
           BUILD_TOKEN: ${{ env.ACTION_TOKEN_BUILD }}
+<% if (selectedLibraryPublishing && type === 'library') { -%>
+      - name: Build library reactor
+        working-directory: ./
+        run: |
+          source ./env.sh build ./<%= relativePath %> --skip-vault
+          ./mvnw --batch-mode -Dmaven.test.skip=true \
+            -Drevision="$VERSION" \
+            --file '<%= reactorPomPath %>' \
+            --projects '.<%= mavenLibraryModules.length ? ',' + mavenLibraryModules.join(',') : '' %>' \
+            clean package
+        env:
+          VERSION: ${{ steps.version-detect.outputs.version }}
+          GITHUB_USERNAME: ${{ github.actor }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+<% if (toolsBuildSecrets) { for (const secret of toolsBuildSecrets.split(',')) { -%>
+          <%= secret.toUpperCase() %>: ${{ secrets.<%= secret.toUpperCase() %> }}
+<% } } -%>
+<% } -%>
+<% if (selectedLibraryPublishing) { -%>
+      - name: Publish Maven libraries
+        if: ${{ (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v'))<% if (mavenPublishManualSnapshots) { %> || (github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/'))<% } %><% if (mavenPublishPrSnapshots) { %> || (github.event_name == 'pull_request' && github.event.action == 'synchronize' && github.event.pull_request.base.ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository)<% } %> }}
+        working-directory: ./
+        run: |
+          source ./env.sh build ./<%= relativePath %> --skip-vault
+          ./mvnw --batch-mode -Dmaven.test.skip=true \
+            -Drevision="$VERSION" \
+            --file '<%= reactorPomPath %>' \
+            --projects '.<%= mavenLibraryModules.length ? ',' + mavenLibraryModules.join(',') : '' %>' \
+            clean package org.apache.maven.plugins:maven-deploy-plugin:3.1.4:deploy \
+            -DaltDeploymentRepository="github::https://maven.pkg.github.com/${GITHUB_REPOSITORY}" \
+            -DdeployAtEnd=true
+        env:
+          VERSION: ${{ steps.version-detect.outputs.version }}
+          GITHUB_USERNAME: ${{ github.actor }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+<% if (toolsBuildSecrets) { for (const secret of toolsBuildSecrets.split(',')) { -%>
+          <%= secret.toUpperCase() %>: ${{ secrets.<%= secret.toUpperCase() %> }}
+<% } } -%>
+<% } -%>
+<% if (!selectedLibraryPublishing) { -%>
       - name: Publish library artifact
         if: ${{ '<%= type %>' == 'library' }}
         working-directory: ./
@@ -204,12 +270,16 @@ jobs:
           ./mvnw <%= mavenBuildCommand %> -Dpublish.dir="$PACKAGE_DIR"
         env:
           VERSION: ${{ steps.version-detect.outputs.version }}
+<% if (usesMavenModuleSelection) { -%>
+          GITHUB_USERNAME: ${{ github.actor }}
+<% } -%>
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 <% if (toolsBuildSecrets) { for (const secret of toolsBuildSecrets.split(',')) { -%>
           <%= secret.toUpperCase() %>: ${{ secrets.<%= secret.toUpperCase() %> }}
 <% } } -%>
           BUILD_NUMBER: ${{ github.run_number }}
           BUILD_URL: ${{ github.repositoryUrl }}
+<% } -%>
       - name: Close intention
         if: ${{ success() && env.INTENTION_TOKEN != '' && env.BROKER_ENABLED == 'true' }}
         uses: bcgov-nr/action-broker-intention-close@v3

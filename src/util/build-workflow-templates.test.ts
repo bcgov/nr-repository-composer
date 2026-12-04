@@ -26,6 +26,8 @@ const templateData = {
   publishArtifactSuffix: 'dist',
   publishDirectory: 'dist',
   pomRoot: '',
+  mavenArtifactModule: '',
+  mavenLibraryModules: [],
   javaVersion: '17',
   mavenBuildCommand: 'verify',
   ociArtifacts: [],

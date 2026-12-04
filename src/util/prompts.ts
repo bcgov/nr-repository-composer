@@ -420,6 +420,36 @@ export const PROMPT_MAVEN_BUILD_COMMAND: PromptQuestion = {
   name: 'mavenBuildCommand',
   message: 'Maven build arguments:',
 };
+const mavenModulePath =
+  /^[a-zA-Z0-9_][a-zA-Z0-9_.-]*(\/[a-zA-Z0-9_][a-zA-Z0-9_.-]*)*$/;
+export const PROMPT_MAVEN_ARTIFACT_MODULE: PromptQuestion = {
+  type: 'input',
+  name: 'mavenArtifactModule',
+  message: 'Application Maven module path (blank uses the POM root):',
+  default: '',
+  validate: (input) =>
+    (typeof input === 'string' &&
+      (input === '' || mavenModulePath.test(input))) ||
+    'Use a relative Maven module path without traversal or shell characters',
+};
+export const PROMPT_MAVEN_LIBRARY_MODULES: PromptQuestion = {
+  type: 'input',
+  name: 'mavenLibraryModules',
+  message:
+    'Maven library module paths to publish on v* tag pushes (comma-separated; blank disables):',
+  default: '',
+  validate: (input) => {
+    if (input === '') return true;
+    if (typeof input !== 'string')
+      return 'Use a comma-separated string of module paths';
+    const modules = input.split(',').map((module) => module.trim());
+    return (
+      (modules.every((module) => mavenModulePath.test(module)) &&
+        new Set(modules).size === modules.length) ||
+      'Use unique, comma-separated relative module paths without traversal or shell characters'
+    );
+  },
+};
 export const PROMPT_DEPLOY_JASPER_REPORTS: PromptQuestion = {
   type: 'confirm',
   name: 'deployJasperReports',
@@ -813,6 +843,16 @@ export const PROMPT_TO_USAGE: Record<
   mavenBuildCommand: {
     description: 'Arguments to pass to mvn',
     example: 'clean deploy',
+  },
+  mavenArtifactModule: {
+    description:
+      'Application module path under the POM root, used for OCI artifact metadata and output selection. Blank preserves root-POM behavior.',
+    example: 'api-rest-endpoints',
+  },
+  mavenLibraryModules: {
+    description:
+      'Opt-in module paths under the component root to publish with its parent POM to GitHub Packages on v* tag pushes. Blank disables additional Maven publishing.',
+    example: 'api-rest-client,api-rest-common,model',
   },
   toolsBuildSecrets: {
     description: 'Tools secrets used with builds (comma-separated)',

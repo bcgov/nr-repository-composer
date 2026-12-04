@@ -43,7 +43,7 @@ artifacts.
 | Generator | Purpose |
 | --- | --- |
 | **[gh-nodejs-build](using/generators/gh-nodejs-build.md)** | Builds Node.js services and produces the OCI artifact. |
-| **[gh-maven-build](using/generators/gh-maven-build.md)** | Builds Java services and produces the OCI artifact. |
+| **[gh-maven-build](using/generators/gh-maven-build.md)** | Builds Java services and produces the OCI artifact; optionally publishes selected Maven modules and their parent POM to GitHub Packages on tag pushes. |
 | **[gh-docker-build](using/generators/gh-docker-build.md)** | Builds Docker containers with Buildx and produces the OCI artifact. |
 
 ## Deploy

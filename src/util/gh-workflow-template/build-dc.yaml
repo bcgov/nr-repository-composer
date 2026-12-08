@@ -173,7 +173,12 @@ jobs:
       - name: Generate deployment config summary
         if: always()
         run: |
-          cat >> "$GITHUB_STEP_SUMMARY" << EOF
+          if [[ "$BROKER_ENABLED" == "false" ]]; then
+            echo "Deployment config publication skipped: Broker token is missing or validation failed." >> "$GITHUB_STEP_SUMMARY"
+          elif [[ "$BROKER_ENABLED" != "true" ]]; then
+            echo "Deployment config publication could not proceed: Broker availability was not checked." >> "$GITHUB_STEP_SUMMARY"
+          else
+            cat >> "$GITHUB_STEP_SUMMARY" << EOF
           # Build Deployment Config Summary
           | | |
           | - | - |

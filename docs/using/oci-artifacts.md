@@ -80,6 +80,11 @@ The workflow 'Build deployment config' will be created when a deployment generat
 is run. If you want to test deployment changes, create a branch using the pattern
 `deploy/*`, as this will trigger the configuration build as well.
 
+The workflow validates the Broker token before recording the build. If the
+token is missing or validation fails, it warns and skips deployment
+configuration publication. Fix the Broker issue and rerun the workflow to
+publish a tracked configuration.
+
 Like software releases, changes to deployment configurations should always be
 tested in all environments, even if no change is expected. Developers should avoid
 mixing code and deployment configuration changes in the same pull request.

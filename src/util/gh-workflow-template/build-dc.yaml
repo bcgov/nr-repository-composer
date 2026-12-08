@@ -30,8 +30,25 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
+      - name: Check Broker availability
+        id: broker
+        shell: bash
+        run: |
+          if [[ -z "$BROKER_JWT" ]]; then
+            echo "::warning::Broker token is missing; skipping deployment config publication."
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          elif response="$(curl --fail --silent --show-error --retry 2 --retry-all-errors \
+            --connect-timeout 10 --max-time 30 --retry-delay 5 \
+            -o /dev/null -w '%{http_code}' -H "Authorization: Bearer ${BROKER_JWT}" \
+            "${BROKER_URL}/v1/health/token-check")" && [[ "$response" =~ ^2[0-9][0-9]$ ]]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::Broker token validation failed; skipping deployment config publication."
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          fi
       - name: Set version
         id: set-version
+        if: ${{ steps.broker.outputs.enabled == 'true' }}
         run: |
           REF_NAME="${{ github.ref_name }}"
           SAFE_REF_NAME=$(echo "$REF_NAME" | tr '/' '-')
@@ -43,10 +60,12 @@ jobs:
           fi
       - name: Set build output parameters
         id: set-build-output-parameters
+        if: ${{ steps.broker.outputs.enabled == 'true' }}
         run: |
           echo "git_commit=$(git rev-parse HEAD)" >> $GITHUB_OUTPUT
           echo "build_guid=uuid::$(uuidgen)" >> $GITHUB_OUTPUT
       - name: Build intention
+        if: ${{ steps.broker.outputs.enabled == 'true' }}
         run: sh ./.github/workflows/build-dc.sh
         env:
           EVENT_REASON: Build deployment config ${{ github.ref_name }}
@@ -57,20 +76,24 @@ jobs:
           PACKAGE_BUILD_VERSION: ${{ steps.set-build-output-parameters.outputs.git_commit }}
           PACKAGE_VERSION: ${{ steps.set-version.outputs.tag }}
       - name: Open intention
+        if: ${{ steps.broker.outputs.enabled == 'true' }}
         uses: bcgov-nr/action-broker-intention-open@v2.1.0
         with:
           broker_jwt: ${{ secrets.<%= brokerJwt %> }}
           intention_path: intention.json
 <%_ for (const service of services) { _%>
       - name: Start action <%= service.serviceName %>
+        if: ${{ steps.broker.outputs.enabled == 'true' }}
         uses: bcgov-nr/action-broker-action-start@v2.1.0
         with:
           action_token: '<%= service.tokenEnvVar %>'
 <%_ } _%>
       - name: Setup ORAS
+        if: ${{ steps.broker.outputs.enabled == 'true' }}
         uses: oras-project/setup-oras@v2
       - name: Get deploy config path and type
         id: catalog-info
+        if: ${{ steps.broker.outputs.enabled == 'true' }}
         run: |
           # Extract package name from the project slug path
           project_slug="${{ env.PROJECT_SLUG }}"
@@ -91,6 +114,7 @@ jobs:
           PROJECT_SLUG: <%= gitHubProjectSlug %>
       - name: Push deployment config to registry
         id: publish-dc
+        if: ${{ steps.broker.outputs.enabled == 'true' }}
         uses: ./.github/actions/oci-publish
         with:
           service_name: deployment-config
@@ -106,6 +130,7 @@ jobs:
               "ca.gov.nrs.io.broker.intention.action.services": "<%= services.map(service => service.serviceName).join(',') %>"
             }
       - name: Send build info
+        if: ${{ steps.broker.outputs.enabled == 'true' }}
         run: |
 <%_ for (const service of services) { _%>
           echo "Sending build info for action: $ID"
@@ -130,6 +155,7 @@ jobs:
           outcome: failure
       - name: Resolve package link
         id: package-link
+        if: ${{ steps.broker.outputs.enabled == 'true' }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PROJECT_TAG: ${{ steps.set-version.outputs.tag }}
@@ -147,17 +173,23 @@ jobs:
       - name: Generate deployment config summary
         if: always()
         run: |
-          cat >> $GITHUB_STEP_SUMMARY << EOF
+          if [[ "$BROKER_ENABLED" == "false" ]]; then
+            echo "Deployment config publication skipped: Broker token is missing or validation failed." >> "$GITHUB_STEP_SUMMARY"
+          elif [[ "$BROKER_ENABLED" != "true" ]]; then
+            echo "Deployment config publication could not proceed: Broker availability was not checked." >> "$GITHUB_STEP_SUMMARY"
+          else
+            cat >> "$GITHUB_STEP_SUMMARY" << EOF
           # Build Deployment Config Summary
           | | |
           | - | - |
-          | **Deployment Config Tag** | \`${{ env.PROJECT_TAG }}\` |
-          | **Package** | [deployment-config](${{ env.PACKAGE_URL }}) |
-          | **Deploy Type** | \`${{ env.DEPLOY_TYPE }}\` |
-          | **Deployment Config Path** | \`${{ env.DEPLOY_CONFIG_PATH }}\` |
-          | **Artifact SHA256** | \`${{ env.ARTIFACT_SHA256 }}\` |
-          | **Artifact Size** | \`${{ env.ARTIFACT_SIZE }}\`
+          | **Deployment Config Tag** | \`${PROJECT_TAG}\` |
+          | **Package** | [deployment-config](${PACKAGE_URL}) |
+          | **Deploy Type** | \`${DEPLOY_TYPE}\` |
+          | **Deployment Config Path** | \`${DEPLOY_CONFIG_PATH}\` |
+          | **Artifact SHA256** | \`${ARTIFACT_SHA256}\` |
+          | **Artifact Size** | \`${ARTIFACT_SIZE}\` |
           EOF
+          fi
         env:
           PROJECT_TAG: ${{ steps.set-version.outputs.tag }}
           PACKAGE_URL: ${{ steps.package-link.outputs.package_url }}
@@ -165,3 +197,4 @@ jobs:
           DEPLOY_CONFIG_PATH: ${{ steps.catalog-info.outputs.deploy_config_path }}
           ARTIFACT_SHA256: ${{ steps.publish-dc.outputs.artifact_sha256 }}
           ARTIFACT_SIZE: ${{ steps.publish-dc.outputs.artifact_size }}
+          BROKER_ENABLED: ${{ steps.broker.outputs.enabled }}

@@ -33,6 +33,149 @@ const templateData = {
   toolsBuildSecrets: '',
 };
 
+describe('deployment config Broker availability', () => {
+  const workflow = parseYaml(
+    ejs.render(
+      fs.readFileSync(
+        path.resolve('src/util/gh-workflow-template/build-dc.yaml'),
+        'utf8',
+      ),
+      {
+        brokerJwt: 'token',
+        customRunner: 'ubuntu-latest',
+        deploymentConfigPaths: 'playbooks',
+        deployType: 'tomcat',
+        gitHubProjectSlug: 'example/repo',
+        services: [{ serviceName: 'api', tokenEnvVar: 'TOKEN_0' }],
+      },
+    ),
+  );
+  const steps = workflow.jobs['build-dc'].steps;
+
+  it.each([
+    ['', '200', 0, 'false'],
+    ['test-token', '200', 0, 'true'],
+    ['test-token', '204', 0, 'true'],
+    ['test-token', '401', 22, 'false'],
+    ['test-token', '302', 0, 'false'],
+    ['test-token', '000', 7, 'false'],
+  ])(
+    'checks token=%s HTTP=%s curl exit=%i',
+    (token, httpStatus, curlExit, enabled) => {
+      const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'dc-broker-'));
+      try {
+        const outputPath = path.join(directory, 'output');
+        const calledPath = path.join(directory, 'curl-called');
+        fs.writeFileSync(
+          path.join(directory, 'curl'),
+          '#!/bin/sh\necho called > "$CALLED_PATH"\nprintf "%s" "$MOCK_HTTP_STATUS"\nexit "$MOCK_CURL_EXIT"\n',
+          { mode: 0o755 },
+        );
+        const result = spawnSync(
+          'bash',
+          ['-e', '-c', steps.find((step) => step.id === 'broker').run],
+          {
+            env: {
+              ...process.env,
+              PATH: `${directory}:${process.env.PATH}`,
+              BROKER_JWT: token,
+              BROKER_URL: 'https://broker.example.test',
+              GITHUB_OUTPUT: outputPath,
+              CALLED_PATH: calledPath,
+              MOCK_HTTP_STATUS: httpStatus,
+              MOCK_CURL_EXIT: String(curlExit),
+            },
+            encoding: 'utf8',
+          },
+        );
+        expect(result.status).toBe(0);
+        expect(fs.readFileSync(outputPath, 'utf8').trim()).toBe(
+          `enabled=${enabled}`,
+        );
+        expect(fs.existsSync(calledPath)).toBe(Boolean(token));
+        expect(result.stdout.includes('::warning::')).toBe(enabled === 'false');
+        if (enabled === 'false') {
+          expect(result.stdout).toContain('skipping deployment config');
+        }
+        expect(result.stdout).not.toContain('test-token');
+      } finally {
+        fs.rmSync(directory, { recursive: true, force: true });
+      }
+    },
+  );
+
+  it('only builds and publishes when Broker is available', () => {
+    for (const name of [
+      'Set version',
+      'Set build output parameters',
+      'Build intention',
+      'Open intention',
+      'Start action api',
+      'Setup ORAS',
+      'Get deploy config path and type',
+      'Push deployment config to registry',
+      'Send build info',
+      'Resolve package link',
+    ]) {
+      expect(steps.find((step) => step.name === name).if).toBe(
+        "${{ steps.broker.outputs.enabled == 'true' }}",
+      );
+    }
+  });
+
+  it('reports the skip without linking to an existing package', () => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'dc-summary-'));
+    try {
+      const summaryPath = path.join(directory, 'summary');
+      const step = steps.find(
+        (item) => item.name === 'Generate deployment config summary',
+      );
+      const result = spawnSync('bash', ['-e', '-c', step.run], {
+        env: {
+          ...process.env,
+          BROKER_ENABLED: 'false',
+          PACKAGE_URL: 'https://example.test/old-package',
+          GITHUB_STEP_SUMMARY: summaryPath,
+        },
+        encoding: 'utf8',
+      });
+      expect(result.status).toBe(0);
+      const summary = fs.readFileSync(summaryPath, 'utf8');
+      expect(summary).toContain('publication skipped');
+      expect(summary).not.toContain('old-package');
+    } finally {
+      fs.rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  it('reports the published package when Broker is available', () => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'dc-summary-'));
+    try {
+      const summaryPath = path.join(directory, 'summary');
+      const step = steps.find(
+        (item) => item.name === 'Generate deployment config summary',
+      );
+      const result = spawnSync('bash', ['-e', '-c', step.run], {
+        env: {
+          ...process.env,
+          BROKER_ENABLED: 'true',
+          PACKAGE_URL: 'https://example.test/new-package',
+          PROJECT_TAG: 'd1.0.0',
+          GITHUB_STEP_SUMMARY: summaryPath,
+        },
+        encoding: 'utf8',
+      });
+      expect(result.status).toBe(0);
+      const summary = fs.readFileSync(summaryPath, 'utf8');
+      expect(summary).toContain('https://example.test/new-package');
+      expect(summary).toContain('d1.0.0');
+      expect(summary).not.toContain('publication skipped');
+    } finally {
+      fs.rmSync(directory, { recursive: true, force: true });
+    }
+  });
+});
+
 describe.each(buildTemplates)('%s', (templatePath) => {
   it('keeps failed tests, failed preflight, and cancellations blocking the build', () => {
     const workflow = parseYaml(

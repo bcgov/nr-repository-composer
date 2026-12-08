@@ -332,6 +332,33 @@ export const PROMPT_POM_ROOT: PromptQuestion = {
   message: 'Path to pom.xml (relative to service catalog root):',
   default: './',
 };
+export const PROMPT_REACTOR_PATTERN: PromptQuestion = {
+  type: 'confirm',
+  name: 'reactorPattern',
+  message: 'Build this component from a Maven reactor?',
+  default: false,
+};
+export const PROMPT_REACTOR_POM: PromptQuestion = {
+  type: 'input',
+  name: 'reactorPom',
+  message: 'Path to the reactor pom.xml (relative to the component catalog):',
+  when: (answers) => answers.reactorPattern === true,
+  validate: (input: string) =>
+    Boolean(input.trim()) || 'A reactor POM is required',
+};
+export const PROMPT_REACTOR_DEPENDENCIES: PromptQuestion = {
+  type: 'select',
+  name: 'reactorDependencies',
+  message: 'How should Maven build reactor dependencies?',
+  when: (answers) => answers.reactorPattern === true,
+  choices: [
+    { name: 'Build only this component', value: 'selected-only' },
+    {
+      name: 'Also build upstream reactor dependencies (-am)',
+      value: 'also-make',
+    },
+  ],
+};
 export const PROMPT_NODE_PATTERN: PromptQuestion = {
   type: 'select',
   name: 'nodePattern',
@@ -588,6 +615,27 @@ export const PROMPT_CUSTOM_RUNNER: PromptQuestion = {
   default: 'group: Larger Runners - OpenShift Static-IP',
 };
 
+export function validateDeploymentProjectName(input: string): true | string {
+  return input === '' || /^[a-zA-Z][a-zA-Z0-9_-]*$/.test(input)
+    ? true
+    : 'Must start with a letter and contain only letters, digits, underscores, and dashes.';
+}
+
+export const PROMPT_DEPLOYMENT_PROJECT_NAME: PromptQuestion = {
+  type: 'input',
+  name: 'deploymentProjectName',
+  message: 'Deployment project name (empty uses the catalog system):',
+  default: '',
+  validate: validateDeploymentProjectName,
+};
+
+export const PROMPT_DEPLOYMENT_CONFIG_RUNNER: PromptQuestion = {
+  type: 'input',
+  name: 'deploymentConfigRunner',
+  message: 'Deployment configuration runner (empty uses the custom runner):',
+  default: '',
+};
+
 export const PROMPT_TO_USAGE: Record<
   string,
   { description: string; example?: string }
@@ -602,6 +650,16 @@ export const PROMPT_TO_USAGE: Record<
     description:
       'Lowercase kebab-case name that uniquely identifies the project',
     example: 'my-awesome-project',
+  },
+  deploymentProjectName: {
+    description:
+      'Optional case-sensitive Broker and Jenkins project name; defaults to the catalog system.',
+    example: 'EXAMPLE',
+  },
+  deploymentConfigRunner: {
+    description:
+      'Optional runner for the deployment configuration build; defaults to the custom runner.',
+    example: 'ubuntu-latest',
   },
   serviceName: {
     description:
@@ -800,6 +858,19 @@ export const PROMPT_TO_USAGE: Record<
     description: 'The path to the pom.xml file',
     example: './',
   },
+  reactorPattern: {
+    description: 'Build the component from a separate Maven reactor POM.',
+  },
+  reactorPom: {
+    description:
+      'Path to the reactor pom.xml relative to the component catalog.',
+    example: '../pom.xml',
+  },
+  reactorDependencies: {
+    description:
+      'Choose whether to build only this component or also make upstream reactor dependencies.',
+    example: 'selected-only',
+  },
   artifactRepositoryType: {
     description: 'The artifact destination repository type',
     example: 'GitHubPackages',
@@ -922,7 +993,9 @@ export function getPromptToLongMessage(question: PromptQuestion): string {
   const path = propRecord[question.name];
   return (
     chalk.bold(question.message) +
-    (isDocumentProp(path) ? nle(path.path.join('.'), 'Backstage') : '') +
+    (path && isDocumentProp(path)
+      ? nle(path.path.join('.'), 'Backstage')
+      : '') +
     '\n❯'
   );
 }

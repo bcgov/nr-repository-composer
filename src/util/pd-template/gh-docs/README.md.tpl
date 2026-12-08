@@ -5,9 +5,9 @@
 This repository uses the Polaris Pipeline to build and deploy.
 
 <% if (isMonorepo) { -%>
-Services in this repository:
+Components in this repository:
 <% services.forEach(service => { -%>
-- [<%= service.name %>](<%= service.path.replace(/\/catalog-info\.yaml$/, '') %>)<% if (service.hasMaven) { %> - Maven build<% } %>
+- [<%= service.name %>](<%= service.directory %>)<% if (service.type) { %> - <%= service.type %><% } %><% if (service.hasMaven) { %> (Maven build)<% } %>
 <% }); -%>
 <% } -%>
 

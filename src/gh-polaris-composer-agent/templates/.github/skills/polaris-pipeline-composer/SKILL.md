@@ -15,6 +15,62 @@ Use this skill for staff-supervised updates that apply the latest Polaris Pipeli
 - Service runtime (`nodejs` or `maven`).
 - Whether run is single-repo or repeated across a list.
 
+## Optional Maven Monorepo Discovery
+
+When asked to design or create monorepo catalogs, first inspect the repository
+without changing it. Identify independent POMs and aggregators; trace each
+aggregator's `modules`, parent POM, module POM coordinates, direct dependencies,
+profiles, and relevant build plugins. Match local dependencies by Maven
+coordinates, not folder names alone; flag inherited, profile-dependent,
+external, or otherwise unresolved relationships for review. Do not assume
+that a library is public or that a WAR is the deployment target.
+
+Present a proposed catalog and build graph, including reactor boundaries,
+dependency ordering, publication candidates, deployable artifacts, and any
+uncertainties. Ask the user to confirm the public libraries and deployable
+artifacts before writing catalogs or changing POMs. Preserve existing catalogs,
+ownership, and relationships; do not overwrite unrelated user changes.
+
+Use `spec.dependsOn` and
+`spec.dependencyOf` for ordering and Maven handoff; `spec.subcomponentOf` does
+not configure reactor membership or ordering. Components can opt into a
+reactor POM and must explicitly choose whether to also build upstream modules.
+With `configuredBuildsOnly: true`, only components with configured build
+generators get jobs. Catalog-only upstream libraries can be represented by an
+`also-make` library entrypoint; no member list is required.
+Check that published POMs have resolvable parents and dependencies, including
+modules without their own publication job.
+
+With `mavenMonorepoHandoff: true` in the root composer answers, library jobs
+stage each selected project's artifact for dependent jobs
+in the same workflow run. Consumers restore them into an isolated Maven
+repository; this does not grant access to external private packages. Libraries
+are deployed on `v*` tag pushes, which are not restricted to `main`. Manual
+branch and eligible same-repository PR snapshot publication are separate
+options and default to false; do not enable them without approval. Published
+snapshots can be overwritten by later runs. With `also-make`, a library job
+publishes all selected upstream projects. Review the Maven graph for unintended
+publication whenever dependencies change.
+
+After approval and preflight, create or update the root Location and component
+catalogs using the reviewed graph, preserving known dependencies. If generating
+workflows is in scope, configure each independent build or reactor entrypoint
+with `gh-maven-build`.
+Generate the individual build workflows first, then run from the
+repository root:
+`./nr-repository-composer.sh . gh-common-mono-build --headless --force`.
+The legacy `maven-publish` grouping annotation is rejected; review publication
+changes before removing it and regenerating all affected workflows. Review job
+ordering, publication flags and Maven/OCI
+side effects before committing or triggering a run. Summarize edits and
+unresolved issues.
+
+When only discovery is requested, do not run build or deployment generators,
+publish, commit, or push. Before making a requested target-repository update,
+follow the preflight checks below. Treat Maven execution as project code
+execution; only evaluate trusted POMs and report missing credentials or
+dependencies instead of guessing.
+
 ## Path A: Single Repository Run
 
 1. Open target repository and move to component root.
@@ -30,7 +86,7 @@ Use this skill for staff-supervised updates that apply the latest Polaris Pipeli
    - Use `✅` for pass items and `❌` for failed items
    - If `git pull --ff-only` fails or merge conflicts are present, stop and hand off to a developer before running generators
 3. Assume required prompt values are already configured.
-4. For Java/Maven apps, check POM prerequisites before running generators:
+4. For Java/Maven workflow generation, check POM prerequisites before running generators:
    - `<version>${revision}</version>` — dynamic versioning used by the pipeline
    - `version-from-env` profile — activates `${revision}` from `VERSION` env var
    - `flatten-maven-plugin` — resolves `${revision}` in the published POM
@@ -39,7 +95,8 @@ Use this skill for staff-supervised updates that apply the latest Polaris Pipeli
      - Apply the change to `pom.xml` using the `java-maven-pipeline-example` POM as a reference.
      - Summarize changes in chat before continuing.
      - If the POM structure is unusual and the change cannot be applied safely, stop and ask the developer to make the change manually.
-5. Run matching build generator in headless mode:
+5. If build workflow generation is in scope, run the matching build generator in
+   headless mode; skip this step for catalog-only requests:
    - Node.js: `./nr-repository-composer.sh . gh-nodejs-build --headless --force`
    - Java/Maven: `./nr-repository-composer.sh . gh-maven-build --headless --force`
 6. If a headless run fails on missing prompt values:
@@ -47,7 +104,8 @@ Use this skill for staff-supervised updates that apply the latest Polaris Pipeli
    - Summarize any values you add before rerunning.
    - Ask the user for any remaining value you cannot deduce confidently.
    - If prompt values must be reviewed or changed, rerun with `--ask-answered`.
-7. Run deploy generator:
+7. If deployment changes are in scope, run the deploy generator; skip it for
+   build-only or catalog-only requests:
    - `./nr-repository-composer.sh . gh-oci-deploy-onprem --headless --force`
 8. If a headless run fails on missing prompt values:
    - Inspect `catalog-info.yaml` and nearby generated config to infer any missing values you can justify confidently.
@@ -102,8 +160,8 @@ If missing prompt values remain after inspecting the catalog file and nearby rep
 
 For each repository, confirm:
 
-1. Build generator matches runtime.
-2. Deploy generator is `gh-oci-deploy-onprem`.
+1. If a build generator was run, it matches the runtime.
+2. If a deploy generator was run, it is `gh-oci-deploy-onprem`.
 3. No deprecated deploy generator was used.
 4. Commit scope is limited to intended generated files.
 5. Final state is PR, no-op, or a stop with a human-readable summary in chat.

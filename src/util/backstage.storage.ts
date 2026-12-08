@@ -571,7 +571,7 @@ export class BackstageStorage {
         const defaultValue = questions.find(
           (question) => question.name === pathToProp.prop,
         )?.default;
-        if (defaultValue !== null) {
+        if (defaultValue !== null && defaultValue !== undefined) {
           assumedDefaultProps.push(pathToProp.prop);
           this.set(pathToProp.prop, defaultValue);
         }

@@ -26,5 +26,15 @@ jobs:
 <% if (service.serviceNeeds.length > 0) { -%>
     needs: [<%= service.serviceNeeds.join(', ') %>]
 <% } -%>
+<% if (mavenHandoff && service.maven) { -%>
+    with:
+      maven_handoff: true
+      maven_dependencies: '<%- JSON.stringify(service.mavenDependencies) %>'
+<% if (service.reactorGroup && service.reactorCatalogPoms.length) { -%>
+      maven_reactor_catalog_poms: '<%- JSON.stringify(service.reactorCatalogPoms) %>'
+<% } -%>
+      maven_manual_snapshots: <%= manualSnapshots %>
+      maven_pr_snapshots: <%= prSnapshots %>
+<% } -%>
     secrets: inherit
 <% } -%>

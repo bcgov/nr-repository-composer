@@ -21,6 +21,9 @@ import {
   PROMPT_CREATE_DATA_TMP_DIR,
   PROMPT_ADD_WEBADE_CONFIG,
   PROMPT_CUSTOM_RUNNER,
+  PROMPT_DEPLOYMENT_PROJECT_NAME,
+  PROMPT_DEPLOYMENT_CONFIG_RUNNER,
+  validateDeploymentProjectName,
 } from '../util/prompts.js';
 import { copyCommonDeployWorkflows } from '../util/copyworkflows.js';
 import { makeWorkflowDeployPath } from '../util/github.js';
@@ -37,6 +40,8 @@ const questions = [
   PROMPT_ARTIFACT_SRC,
   PROMPT_DEPLOYMENT_CONFIG_PATHS,
   PROMPT_CUSTOM_RUNNER,
+  PROMPT_DEPLOYMENT_PROJECT_NAME,
+  PROMPT_DEPLOYMENT_CONFIG_RUNNER,
   {
     ...PROMPT_JAVA_VERSION,
     when: (answers) => answers.deployType === 'tomcat',
@@ -97,6 +102,13 @@ export default class extends BaseGenerator {
   }
 
   _postPrompt() {
+    const projectName = this.answers.deploymentProjectName;
+    if (
+      typeof projectName !== 'string' ||
+      validateDeploymentProjectName(projectName) !== true
+    ) {
+      throw new Error('Invalid deployment project name.');
+    }
     // Abort if type is 'library'
     if (
       this.answers.type &&
@@ -115,6 +127,11 @@ export default class extends BaseGenerator {
   // Generate GitHub deploy workflow and NR Broker intention files
   writingWorkflow() {
     const deployRoot = relativeGitPath();
+    const deploymentAnswers = {
+      ...this.answers,
+      projectName:
+        this.answers.deploymentProjectName || this.answers.projectName,
+    };
     const brokerJwt = this.answers.clientId.trim()
       ? `broker-jwt:${this.answers.clientId.trim()}`.replace(
           /[^a-zA-Z0-9_]/g,
@@ -126,7 +143,7 @@ export default class extends BaseGenerator {
       this.templatePath('deploy.yaml'),
       destinationGitPath(makeWorkflowDeployPath(this.answers.serviceName)),
       {
-        projectName: this.answers.projectName,
+        projectName: deploymentAnswers.projectName,
         serviceName: this.answers.serviceName,
         artifactSrc: this.answers.artifactSrc,
         brokerJwt,
@@ -138,10 +155,10 @@ export default class extends BaseGenerator {
       },
     );
 
-    copyCommonDeployWorkflows(this, this.answers);
+    copyCommonDeployWorkflows(this, deploymentAnswers);
 
     writeOciPlaybookFiles(this, {
-      projectName: this.answers.projectName,
+      projectName: deploymentAnswers.projectName,
       serviceName: this.answers.serviceName,
       deployType: this.answers.deployType,
       javaVersion: this.answers.javaVersion,

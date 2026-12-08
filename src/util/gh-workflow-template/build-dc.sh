@@ -32,5 +32,4 @@ jq "\
       }
     }] \
     " intention.json > intention.tmp && mv intention.tmp intention.json
-
-<%_ } _%>
+<%_ } -%>

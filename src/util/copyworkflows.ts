@@ -139,36 +139,37 @@ export function copyCommonBuildWorkflows(generator: BaseGenerator, answers) {
     },
   );
 
-  // Monorepos have multiple services; include all of them so re-running the
-  // generator for one service doesn't drop the others from the matrix.
+  // Only application components publish OCI packages.
   const allServiceNames = Array.from(
     new Set([
-      ...scanRepositoryForComponents().map(
-        (s) => s.doc.getIn(['metadata', 'name']) || s.name,
-      ),
-      answers.serviceName,
+      ...scanRepositoryForComponents()
+        .filter((s) => s.doc.getIn(['spec', 'type']) !== 'library')
+        .map((s) => s.doc.getIn(['metadata', 'name']) || s.name),
+      ...(answers.type === 'library' ? [] : [answers.serviceName]),
     ]),
   );
 
-  generator.fs.copyTpl(
-    generator.templatePath(`${COMMON_GH_TEMPLATE_PATH}/delete-pr-image.yaml`),
-    destinationGitPath('.github/workflows/delete-pr-image.yaml'),
-    {
-      gitHubProjectSlug: answers.gitHubProjectSlug,
-      services: allServiceNames,
-    },
-  );
+  if (allServiceNames.length > 0) {
+    generator.fs.copyTpl(
+      generator.templatePath(`${COMMON_GH_TEMPLATE_PATH}/delete-pr-image.yaml`),
+      destinationGitPath('.github/workflows/delete-pr-image.yaml'),
+      {
+        gitHubProjectSlug: answers.gitHubProjectSlug,
+        services: allServiceNames,
+      },
+    );
 
-  generator.fs.copyTpl(
-    generator.templatePath(
-      `${COMMON_GH_TEMPLATE_PATH}/delete-pre-packages.yaml`,
-    ),
-    destinationGitPath('.github/workflows/delete-pre-packages.yaml'),
-    {
-      gitHubProjectSlug: answers.gitHubProjectSlug,
-      services: allServiceNames,
-    },
-  );
+    generator.fs.copyTpl(
+      generator.templatePath(
+        `${COMMON_GH_TEMPLATE_PATH}/delete-pre-packages.yaml`,
+      ),
+      destinationGitPath('.github/workflows/delete-pre-packages.yaml'),
+      {
+        gitHubProjectSlug: answers.gitHubProjectSlug,
+        services: allServiceNames,
+      },
+    );
+  }
 
   // Clean up old files if they exist (may remove in future)
   rmIfExists(
@@ -188,7 +189,9 @@ export function copyCommonDeploymentConfigWorkflow(
   additionalPaths: string[] = [],
 ) {
   generator.writingBackstage(); // Write the answers before checking the files on disk
-  const services = scanRepositoryForComponents();
+  const services = scanRepositoryForComponents().filter(
+    (service) => service.doc.getIn(['spec', 'type']) !== 'library',
+  );
   const allPaths = new Set(additionalPaths);
   allPaths.add('catalog-info.yaml'); // Always include root catalog-info.yaml for scanning
   for (const service of services) {
@@ -212,7 +215,10 @@ export function copyCommonDeploymentConfigWorkflow(
   // Build service tuples for the build-dc.json template
   const dcServices = services.map((s, index) => ({
     index,
-    projectName: s.doc.getIn(['spec', 'system']) || answers.projectName,
+    projectName:
+      s.composerDoc.getIn(['spec', 'answers', 'deploymentProjectName']) ||
+      s.doc.getIn(['spec', 'system']) ||
+      answers.projectName,
     serviceName: s.doc.getIn(['metadata', 'name']) || s.name,
     tokenEnvVar: `ACTION_TOKEN_DCBUILD_${index}`,
   }));
@@ -246,7 +252,7 @@ export function copyCommonDeploymentConfigWorkflow(
         deploymentConfigPaths,
         deployType: answers.deployType,
         gitHubProjectSlug: answers.gitHubProjectSlug,
-        customRunner: answers.customRunner,
+        customRunner: answers.deploymentConfigRunner || answers.customRunner,
       },
     );
   }
@@ -353,7 +359,15 @@ export function updateReadmeWithPipelineGuide(generator) {
     hasMavenBuild:
       generator._getGeneratorName() == 'gh-maven-build' ||
       services.some((s) => hasGeneratorInDoc(s.composerDoc, 'gh-maven-build')),
-    services,
+    services: services.map((service) => ({
+      ...service,
+      type: service.doc.getIn(['spec', 'type']),
+      hasMaven: hasGeneratorInDoc(service.composerDoc, 'gh-maven-build'),
+      hasBuild: ['gh-maven-build', 'gh-nodejs-build', 'gh-docker-build'].some(
+        (name) => hasGeneratorInDoc(service.composerDoc, name),
+      ),
+      directory: path.dirname(service.path),
+    })),
     isMonorepo: services.length > 1,
   };
 

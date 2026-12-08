@@ -10,7 +10,11 @@ import {
   BACKSTAGE_KIND_SYSTEM,
   getGeneratorsFromDoc,
 } from './yaml.js';
-import { PROMPT_CUSTOM_RUNNER } from './prompts.js';
+import {
+  PROMPT_CUSTOM_RUNNER,
+  PROMPT_DEPLOYMENT_CONFIG_RUNNER,
+  PROMPT_DEPLOYMENT_PROJECT_NAME,
+} from './prompts.js';
 
 describe('BackstageStorage', () => {
   let tmpDir: string;
@@ -222,6 +226,26 @@ metadata:
     expect(save).not.toHaveBeenCalled();
   });
 
+  it('assumes empty deployment overrides for existing catalogs', () => {
+    const storage = new BackstageStorage(
+      'my-service',
+      BACKSTAGE_KIND_COMPONENT,
+      undefined,
+      configPath,
+    );
+    const prompts = [
+      PROMPT_DEPLOYMENT_PROJECT_NAME,
+      PROMPT_DEPLOYMENT_CONFIG_RUNNER,
+    ];
+
+    expect(storage.processAssumeDefaultValue(prompts, false)).toEqual(
+      expect.arrayContaining(prompts.map((prompt) => prompt.name)),
+    );
+    for (const prompt of prompts) {
+      expect(storage.getAnswers()[prompt.name]).toBe('');
+    }
+  });
+
   it('keeps catalog values instead of assuming defaults', () => {
     const storage = new BackstageStorage(
       'my-service',
@@ -235,6 +259,18 @@ metadata:
       storage.processAssumeDefaultValue([PROMPT_CUSTOM_RUNNER], false),
     ).not.toContain(PROMPT_CUSTOM_RUNNER.name);
     expect(storage.getAnswers()[PROMPT_CUSTOM_RUNNER.name]).toBe('my-runner');
+  });
+
+  it('does not save defaults for prompts absent from the generator', () => {
+    const storage = new BackstageStorage(
+      'my-service',
+      BACKSTAGE_KIND_COMPONENT,
+      undefined,
+      configPath,
+    );
+    storage.processAssumeDefaultValue([PROMPT_CUSTOM_RUNNER], false);
+    expect(storage.getAnswers()).not.toHaveProperty('deploymentProjectName');
+    expect(storage.getAnswers()).not.toHaveProperty('deploymentConfigRunner');
   });
 
   it('adds and detects generators on the document', () => {

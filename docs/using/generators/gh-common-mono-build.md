@@ -36,6 +36,73 @@ namespace (or `default`). References to resources and components outside
 `spec.targets` do not create build jobs. Duplicate relationships are included
 only once; circular dependencies cause an error.
 
+## Maven dependencies within a monorepo
+
+For Maven components that must consume libraries built in the same workflow run,
+opt in using the root `catalog-composer.yaml`:
+
+```yaml
+spec:
+  answers:
+    mavenMonorepoHandoff: true
+    configuredBuildsOnly: true
+    mavenPublishManualSnapshots: false
+    mavenPublishPrSnapshots: false
+```
+
+List components in the root Location and declare component `dependsOn`
+relationships. With `configuredBuildsOnly: true`, only components with a
+configured Maven, Node.js, or Docker build generator get jobs; other catalogs
+remain discoverable. This setting defaults to false for compatibility.
+
+An entrypoint library with `reactorPattern: true` and
+`reactorDependencies: also-make` builds and publishes the selected project and
+all upstream Maven reactor projects in one job. Catalog-only upstream libraries
+are mapped to that job through their dependency relationships, without a
+separate member list. Maven validates those cataloged POMs are actually in the
+selected reactor before publication. An upstream cataloged Maven library with
+its own build job is rejected to avoid publishing it twice. Other libraries can
+keep their own jobs. `spec.subcomponentOf` does not configure reactor membership.
+
+The caller passes transitive Maven library jobs to each Maven job. Each library
+job stages its installed Maven coordinates into run-scoped GitHub Actions
+artifacts. A reactor job stages every selected project.
+Later jobs download those artifacts into an isolated local Maven repository;
+they do not depend on a shared snapshot tag. Non-Maven workflows are unchanged.
+
+Library commands must contain exactly one `deploy` lifecycle goal and must not
+invoke deploy plugin goals or select a POM or reactor projects. On a `v*` tag
+push, each library job deploys its selected projects to the configured Maven
+repository. With `also-make`, every upstream project selected by Maven is
+published too; changes to the Maven dependency graph can change publication
+scope. On other builds it uses `install` instead, unless the corresponding
+snapshot option is enabled:
+
+- `mavenPublishManualSnapshots`: publish on manual **branch** runs.
+- `mavenPublishPrSnapshots`: publish when a push updates an existing PR from
+  the same repository targeting `main`; PR creation, reopening, and fork PRs
+  do not publish.
+
+Both options default to `false`. When either is enabled, non-release versions
+use `<DEFAULT_VERSION>-SNAPSHOT`; separate runs can overwrite the same published
+snapshot. The in-run artifact handoff remains isolated even when publishing is
+disabled. Maven release versions may be immutable, so a partially published
+release must be investigated before retrying.
+
+Each component's POM must be valid as an independent Maven project, use the same
+CI-friendly `${revision}`, activate that revision from the `VERSION` environment
+variable, and produce a flattened POM suitable for consumers. The parent
+component needs its own catalog directory. A catalog in `maven-parent/` can
+point to a repository-root parent POM by setting `pomRoot: ../`. Declare
+`dependsOn` relationships for every cataloged upstream library needed by a
+consumer so the caller transfers its artifacts, including transitively.
+Upstream modules without their own catalog are also staged and published if
+selected by `also-make`. The job needs Python 3 and the Maven Help Plugin to
+discover the reactor's effective POMs.
+Maven settings, credentials for external dependencies, and
+`DEFAULT_VERSION` must be configured for all jobs. The handoff does not grant
+access to private packages in other repositories.
+
 **Suggested Next Steps:**
 
 - [`gh-maven-build`](gh-maven-build.md), [`gh-nodejs-build`](gh-nodejs-build.md) — Run in each component directory to create individual build workflows

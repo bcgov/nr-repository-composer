@@ -7,6 +7,14 @@ inputs:
   DEFAULT_VERSION:
     description: Default Version
     required: true
+  MANUAL_SNAPSHOT:
+    description: Allow manual branch snapshots and use the default snapshot version
+    required: false
+    default: 'false'
+  STANDARD_SNAPSHOT:
+    description: Use the default snapshot version for non-release builds
+    required: false
+    default: 'false'
 outputs:
   checkout_ref:
     description: Reference used to checkout repo
@@ -25,6 +33,8 @@ runs:
         if [[ "${{ github.ref_type }}" == "tag" ]]; then
           echo "checkout_ref=${{ github.ref }}" >> $GITHUB_OUTPUT
           echo "version_modifier=${{ github.ref_name }}" >> $GITHUB_OUTPUT
+        elif [[ "$MANUAL_SNAPSHOT" == "true" && "$EVENT_NAME" == "workflow_dispatch" && "$REF_TYPE" == "branch" ]]; then
+          echo "checkout_ref=$GITHUB_REF" >> "$GITHUB_OUTPUT"
         elif [[ ${{ github.ref_name != 'main' }} = true ]]; then
           RESPONSE=$(curl -s "https://api.github.com/repos/<%= gitHubProjectSlug %>/pulls?head=<%= gitHubProjectSlug.split('/')[0] %>:${{ github.head_ref || github.ref_name }}&state=open&base=main" \
             -H "Authorization: token ${{ inputs.GITHUB_TOKEN }}" \
@@ -53,6 +63,10 @@ runs:
           echo "checkout_ref=${{ github.ref_name }}" >> $GITHUB_OUTPUT
           echo "version_modifier=${{ github.ref_name }}" >> $GITHUB_OUTPUT
         fi
+      env:
+        MANUAL_SNAPSHOT: ${{ inputs.MANUAL_SNAPSHOT }}
+        EVENT_NAME: ${{ github.event_name }}
+        REF_TYPE: ${{ github.ref_type }}
     - name: Set version
       id: set-version
       shell: bash
@@ -60,8 +74,12 @@ runs:
         if [[ ${{ startsWith(github.ref, 'refs/tags/v') }} = true ]]; then
           TAG=${{ github.ref_name }}
           echo "version=${TAG#v}" >> $GITHUB_OUTPUT
+        elif [[ "$MANUAL_SNAPSHOT" == "true" || "$STANDARD_SNAPSHOT" == "true" ]]; then
+          echo "version=$DEFAULT_VERSION" >> "$GITHUB_OUTPUT"
         else
           echo "version=${DEFAULT_VERSION/%SNAPSHOT/${{ steps.lookup-pr-merge-ref.outputs.version_modifier }}-SNAPSHOT}" >> $GITHUB_OUTPUT
         fi
       env:
         DEFAULT_VERSION: ${{ inputs.DEFAULT_VERSION }}
+        MANUAL_SNAPSHOT: ${{ inputs.MANUAL_SNAPSHOT }}
+        STANDARD_SNAPSHOT: ${{ inputs.STANDARD_SNAPSHOT }}

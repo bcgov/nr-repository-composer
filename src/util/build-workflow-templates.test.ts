@@ -302,6 +302,11 @@ describe('runtime Broker configuration', () => {
         expect(result.status).toBe(status);
         expect(fs.readFileSync(outputPath, 'utf8').trim()).toBe(output);
         expect(result.stdout).toContain(message);
+        if (!token) {
+          expect(result.stdout).toContain(
+            'missing, empty, or unavailable to this workflow run',
+          );
+        }
         expect(result.stdout).not.toContain('test-token');
       } finally {
         fs.rmSync(directory, { recursive: true, force: true });
@@ -435,6 +440,11 @@ describe('Broker token validation', () => {
       expect(result.stdout + result.stderr).not.toContain('test-token');
       if (expected !== 0) {
         expect(result.stdout).toContain('Error:');
+      }
+      if (!token) {
+        expect(result.stdout).toContain(
+          '::warning::Broker secret is missing, empty, or unavailable to this workflow run',
+        );
       }
     },
   );

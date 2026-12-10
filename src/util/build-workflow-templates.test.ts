@@ -270,9 +270,12 @@ describe.each(buildTemplates.slice(0, 2))(
 
 describe('runtime Broker configuration', () => {
   const preflight = parseYaml(
-    fs.readFileSync(
-      path.resolve('src/util/gh-workflow-template/preflight.yaml'),
-      'utf8',
+    ejs.render(
+      fs.readFileSync(
+        path.resolve('src/util/gh-workflow-template/preflight.yaml'),
+        'utf8',
+      ),
+      { brokerJwt: 'broker_jwt_demo' },
     ),
   );
 
@@ -304,7 +307,10 @@ describe('runtime Broker configuration', () => {
         expect(result.stdout).toContain(message);
         if (!token) {
           expect(result.stdout).toContain(
-            'missing, empty, or unavailable to this workflow run',
+            'Broker secret broker_jwt_demo is missing, empty, or unavailable to this workflow run',
+          );
+          expect(result.stdout).toContain(
+            'If this is the wrong secret, change the Client ID',
           );
         }
         expect(result.stdout).not.toContain('test-token');
@@ -377,7 +383,7 @@ describe('Broker token validation', () => {
         path.resolve('src/util/gh-workflow-template/check-token.yaml'),
         'utf8',
       ),
-      { customRunner: 'ubuntu-latest' },
+      { brokerJwt: 'broker_jwt_demo', customRunner: 'ubuntu-latest' },
     ),
   );
   const validation = workflow.jobs['check-jwt'].steps.find(
@@ -443,7 +449,10 @@ describe('Broker token validation', () => {
       }
       if (!token) {
         expect(result.stdout).toContain(
-          '::warning::Broker secret is missing, empty, or unavailable to this workflow run',
+          '::warning::Broker secret broker_jwt_demo is missing, empty, or unavailable to this workflow run',
+        );
+        expect(result.stdout).toContain(
+          'If this is the wrong secret, change the Client ID',
         );
       }
     },

@@ -56,7 +56,7 @@ jobs:
         shell: bash
         run: |
           if [[ -z "$BROKER_JWT" ]]; then
-            echo "::warning::Broker secret is missing, empty, or unavailable to this workflow run. Token validation cannot proceed."
+            echo "::warning::Broker secret <%= brokerJwt %> is missing, empty, or unavailable to this workflow run. Token validation cannot proceed. If this is the wrong secret, change the Client ID (playbook.io.nrs.gov.bc.ca/clientId in catalog-info.yaml) and regenerate."
             echo "Error: Broker token is empty."
             exit 1
           fi

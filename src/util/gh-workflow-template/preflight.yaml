@@ -45,12 +45,14 @@ jobs:
           PREFLIGHT_CONTEXT: ${{ inputs.preflight_context }}
         shell: bash
         run: |
+          FIX_HINT="If this is the wrong secret, change the Client ID (clientId in catalog-composer.yaml) and regenerate."
           if [[ -n "$BROKER_JWT" ]]; then
             echo "enabled=true" >> "$GITHUB_OUTPUT"
           elif [[ "$PREFLIGHT_CONTEXT" == "build" ]]; then
-            echo "::warning::Broker secret is empty. Building without Broker checks or intention recording; release versions may be republished."
+            echo "::warning::Broker secret <%= brokerJwt %> is missing, empty, or unavailable to this workflow run. Building without Broker checks or intention recording; release versions may be republished. ${FIX_HINT}"
             echo "enabled=false" >> "$GITHUB_OUTPUT"
           else
+            echo "::warning::Broker secret <%= brokerJwt %> is missing, empty, or unavailable to this workflow run. Deployment cannot proceed without it. ${FIX_HINT}"
             echo "::error::Broker secret is required for deployment."
             exit 1
           fi

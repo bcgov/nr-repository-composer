@@ -37,6 +37,9 @@ export function rmIfExists(generator, path) {
 
 export function copyCommonBuildWorkflows(generator: BaseGenerator, answers) {
   const relativePath = relativeGitPath();
+  const brokerJwt = answers.clientId.trim()
+    ? `broker-jwt:${answers.clientId.trim()}`.replace(/[^a-zA-Z0-9_]/g, '_')
+    : 'BROKER_JWT';
 
   generator.fs.copyTpl(
     generator.templatePath(
@@ -76,11 +79,15 @@ export function copyCommonBuildWorkflows(generator: BaseGenerator, answers) {
   generator.fs.copyTpl(
     generator.templatePath(`${COMMON_GH_TEMPLATE_PATH}/preflight.yaml`),
     destinationGitPath('.github/workflows/preflight.yaml'),
+    {
+      brokerJwt,
+    },
   );
   generator.fs.copyTpl(
     generator.templatePath(`${COMMON_GH_TEMPLATE_PATH}/check-token.yaml`),
     destinationGitPath('.github/workflows/check-token.yaml'),
     {
+      brokerJwt,
       customRunner: answers.customRunner,
     },
   );

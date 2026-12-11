@@ -33,7 +33,7 @@ and orchestrating builds.
 | Generator | Purpose |
 | --- | --- |
 | [backstage-location](using/generators/backstage-location.md) | Adds the monorepo location record used to discover service components. |
-| [gh-common-mono-build](using/generators/gh-common-mono-build.md) | Orchestrates monorepo builds using component `dependsOn` and `dependencyOf` relationships. |
+| [gh-common-mono-build](using/generators/gh-common-mono-build.md) | Orchestrates catalog dependencies and supports opt-in Maven reactor artifact handoff. |
 
 ## Build
 

@@ -25,6 +25,8 @@ workflow.
 | --- | --- |
 | **Deployment type** | `Node.js application` or `Java/Tomcat application` — selects the generated playbook. Tomcat prompts below appear only for the Tomcat type. |
 | **Project / Service** | Identifiers for the deploy; `Service` names the generated workflow. |
+| **Deployment project name** | Optional case-sensitive project name for Broker and Jenkins; defaults to the catalog system. |
+| **Deployment configuration runner** | Optional runner for building deployment configuration; defaults to the custom runner. |
 | **Client ID** | Broker client ID; becomes the `BROKER_JWT` secret name. Blank falls back to the `BROKER_JWT` secret. |
 | **Post deploy tests path** | Path to a post-deploy test workflow to invoke after deployment. |
 | **GitHub Slug** | `<organization>/<repository>`; pre-filled from the git remote. |

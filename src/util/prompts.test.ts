@@ -6,6 +6,9 @@ import {
   PROMPT_LICENSE,
   PROMPT_NODE_VERSION,
   PROMPT_JAVA_VERSION,
+  PROMPT_REACTOR_PATTERN,
+  PROMPT_REACTOR_POM,
+  PROMPT_REACTOR_DEPENDENCIES,
   PROMPT_ARTIFACT_REPOSITORY_PATH,
   PROMPT_TOOLS_LOCAL_BUILD_SECRETS,
   PROMPT_AUTO_DEPLOY_EPHEMERAL,
@@ -22,6 +25,7 @@ import {
   PROMPT_SYSTEM_TYPE,
   PROMPT_TAGS,
   PROMPT_TO_USAGE,
+  validateDeploymentProjectName,
   getPromptToLongMessage,
   getPromptToUsage,
 } from './prompts.js';
@@ -33,6 +37,14 @@ describe('prompt definitions', () => {
     expect(PROMPT_SERVICE.validate).toBeDefined();
     expect(PROMPT_PROJECT.validate('good-name')).toBe(true);
     expect(PROMPT_SERVICE.validate('Bad')).not.toBe(true);
+  });
+
+  it('accepts case-sensitive deployment project names but rejects unsafe values', () => {
+    expect(validateDeploymentProjectName('')).toBe(true);
+    expect(validateDeploymentProjectName('BRMB')).toBe(true);
+    expect(validateDeploymentProjectName('brmb-project_1')).toBe(true);
+    expect(validateDeploymentProjectName('brmb/other')).not.toBe(true);
+    expect(validateDeploymentProjectName('$(command)')).not.toBe(true);
   });
 
   it('provides sensible defaults', () => {
@@ -146,6 +158,16 @@ describe('getPromptToLongMessage', () => {
   it('omits the Backstage path for composer-owned prompts', () => {
     const message = getPromptToLongMessage(PROMPT_NODE_VERSION);
     expect(message).toContain(PROMPT_NODE_VERSION.message);
+    expect(message).not.toContain('Backstage:');
+  });
+
+  it.each([
+    PROMPT_REACTOR_PATTERN,
+    PROMPT_REACTOR_POM,
+    PROMPT_REACTOR_DEPENDENCIES,
+  ])('formats unmapped reactor prompt $name', (prompt) => {
+    const message = getPromptToLongMessage(prompt);
+    expect(message).toContain(prompt.message);
     expect(message).not.toContain('Backstage:');
   });
 });

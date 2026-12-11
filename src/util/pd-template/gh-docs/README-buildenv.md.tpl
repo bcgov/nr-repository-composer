@@ -33,6 +33,16 @@ source env.sh local
 # Skip Vault authentication
 source env.sh build --skip-vault
 ```
+<% } else if (isMonorepo) { -%>
+<!-- Monorepo Repository (Location with Components) -->
+
+```bash
+<% services.filter(service => service.hasBuild).forEach(service => { -%>
+# Load build environment for <%= service.name %>
+source env.sh build <%= service.directory === '.' ? '.' : `./${service.directory}` %>
+<% }); -%>
+```
+<% } -%>
 <% if (hasMavenBuild) { -%>
 
 #### Setting the Artifact Version
@@ -47,10 +57,10 @@ The Flatten Maven Plugin is used for install / deploy as described in the offici
 
 | Context | Version resolved |
 |---|---|
-| **Local build — no env var, no env.sh** | Maven builds with version `UNSET` (clearly invalid, won't be mistaken for a real release) |
+| **Local build — no env var, no env.sh** | Maven uses the default version configured in the POM |
 | **Local build — after `source env.sh`** | `.env-build.sh` resolves `VERSION` by precedence: `VERSION` env var → `pom.xml` (via `mvn help:evaluate`) → a `VERSION` file beside `catalog-info.yaml` → `0.0.0-SNAPSHOT` |
-| **CI/CD — branch or PR** | "Set VERSION" step computes `<base>-<pr-or-branch>-SNAPSHOT` from the DEFAULT_VERSION repository variable and writes it to `$GITHUB_ENV`; `env.sh` sees it already set and skips the fallback |
-| **CI/CD — tag `v1.2.3`** | "Set VERSION" step strips the `v` prefix and writes `VERSION=1.2.3` to `$GITHUB_ENV` |
+| **CI/CD — branch or PR** | Version detection generally uses `<base>-<pr-or-branch>-SNAPSHOT`; configured snapshot-publishing modes may use the default snapshot version |
+| **CI/CD — tag `v1.2.3`** | Version detection strips the `v` prefix and passes `VERSION=1.2.3` to Maven |
 
 The `VERSION` file is a fallback only: it is consulted when no `VERSION` environment
 variable is set and `mvn help:evaluate` cannot resolve a version from `pom.xml`. It
@@ -63,6 +73,9 @@ it takes precedence over `pom.xml` and the `VERSION` file:
 ```bash
 export VERSION=1.2.0-SNAPSHOT
 source env.sh build --skip-vault
+<% if (isMonorepo) { -%>
+unset MAVEN_ARGS
+<% } -%>
 ./mvnw clean package
 ```
 
@@ -70,16 +83,6 @@ Or as a one-liner (no shell modification):
 
 ```bash
 VERSION=1.2.0-SNAPSHOT ./mvnw clean package
-```
-<% } -%>
-<% } else if (isMonorepo) { -%>
-<!-- Monorepo Repository (Location with Components) -->
-
-```bash
-<% services.forEach((service, index) => { -%>
-# Load build environment for <%= service.name %>
-source env.sh build ./<%= service.path.replace(/\/catalog-info\.yaml$/, '') %>
-<% }); -%>
 ```
 <% } -%>
 

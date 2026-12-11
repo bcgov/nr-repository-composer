@@ -591,6 +591,26 @@ export const pathToProps: PathToProp[] = [
     writeEmpty: true,
     assumeDefaultValue: true,
   },
+  {
+    path: [
+      'metadata',
+      'annotations',
+      'playbook.io.nrs.gov.bc.ca/deploymentProjectName',
+    ],
+    prop: 'deploymentProjectName',
+    writeEmpty: true,
+    assumeDefaultValue: true,
+  },
+  {
+    path: [
+      'metadata',
+      'annotations',
+      'playbook.io.nrs.gov.bc.ca/deploymentConfigRunner',
+    ],
+    prop: 'deploymentConfigRunner',
+    writeEmpty: true,
+    assumeDefaultValue: true,
+  },
 ];
 
 export const propRecord: Record<string, PathToProp> = pathToProps.reduce(

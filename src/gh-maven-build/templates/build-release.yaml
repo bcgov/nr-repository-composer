@@ -24,6 +24,24 @@ concurrency:
   cancel-in-progress: true
 <% } else { -%>
   workflow_call:
+    inputs:
+      maven_handoff:
+        type: boolean
+        default: false
+      maven_dependencies:
+        type: string
+        default: '[]'
+<% if (type === 'library' && reactorPattern && reactorDependencies === 'also-make') { -%>
+      maven_reactor_catalog_poms:
+        type: string
+        default: '[]'
+<% } -%>
+      maven_manual_snapshots:
+        type: boolean
+        default: false
+      maven_pr_snapshots:
+        type: boolean
+        default: false
 <% } -%>
 
 env:
@@ -67,6 +85,9 @@ jobs:
       contents: read
       packages: write
       pull-requests: read
+<% if (isMonoRepo) { -%>
+      actions: read
+<% } -%>
     outputs:
       project_version: ${{ steps.set-build-output-parameters.outputs.project_version }}
       intention_id: ${{ steps.set-intention-id.outputs.intention_id }}
@@ -82,6 +103,10 @@ jobs:
         with:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           DEFAULT_VERSION: ${{ env.DEFAULT_VERSION }}
+<% if (isMonoRepo) { -%>
+          MANUAL_SNAPSHOT: ${{ inputs.maven_handoff && inputs.maven_manual_snapshots }}
+          STANDARD_SNAPSHOT: ${{ inputs.maven_handoff && (inputs.maven_manual_snapshots || inputs.maven_pr_snapshots) }}
+<% } -%>
       - name: Checkout repository
         uses: actions/checkout@v7
         with:
@@ -97,17 +122,95 @@ jobs:
           java-version: '<%= javaVersion %>'
           distribution: 'temurin'
           cache: maven
+<% if (isMonoRepo) { -%>
+      - name: Restore Maven dependencies from this run
+        if: ${{ inputs.maven_handoff }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/maven-repository"
+          jq -e 'type == "array" and all(.[]; type == "string")' <<< "$MAVEN_DEPENDENCIES" > /dev/null
+          while IFS= read -r name; do
+            [[ -z "$name" ]] && continue
+            if [[ ! "$name" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]*$ ]]; then
+              echo "::error::Invalid Maven dependency name: $name"
+              exit 1
+            fi
+            download="$RUNNER_TEMP/maven-download/$name"
+            mkdir -p "$download"
+            gh run download "$GITHUB_RUN_ID" --name "maven-$name" --dir "$download"
+            if [[ -n "$(find "$download" -type l -print -quit)" ]]; then
+              echo "::error::Maven dependency artifact contains a symbolic link: $name"
+              exit 1
+            fi
+            if [[ -z "$(find "$download" -type f -print -quit)" ]]; then
+              echo "::error::Maven dependency artifact is empty: $name"
+              exit 1
+            fi
+            while IFS= read -r -d '' file; do
+              relative="${file#"$download"/}"
+              target="$RUNNER_TEMP/maven-repository/$relative"
+              if [[ -e "$target" ]]; then
+                if ! cmp -s "$file" "$target"; then
+                  echo "::error::Conflicting Maven dependency artifact: $relative"
+                  exit 1
+                fi
+              else
+                mkdir -p "$(dirname "$target")"
+                cp "$file" "$target"
+              fi
+            done < <(find "$download" -type f -print0)
+          done < <(jq -r '.[]' <<< "$MAVEN_DEPENDENCIES")
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          MAVEN_DEPENDENCIES: ${{ inputs.maven_dependencies }}
+<% } -%>
       - name: Set build output parameters
         id: set-build-output-parameters
         run: |
           source ./env.sh build ./<%= relativePath %> --skip-vault
+<% if (isMonoRepo || reactorPattern) { -%>
+          if [[ "${MAVEN_HANDOFF:-false}" == "true" || "<%= reactorPattern %>" == "true" ]]; then
+            unset MAVEN_ARGS
+          fi
+<% } -%>
           echo "project_version=${VERSION}" >> $GITHUB_OUTPUT
+<% if (isMonoRepo || reactorPattern) { -%>
+          if [[ "${MAVEN_HANDOFF:-false}" == "true" || "<%= reactorPattern %>" == "true" ]]; then
+            maven_repo_args=()
+            if [[ "${MAVEN_HANDOFF:-false}" == "true" ]]; then
+              maven_repo_args+=("-Dmaven.repo.local=$RUNNER_TEMP/maven-repository")
+            fi
+            artifact_id="$(./mvnw "${maven_repo_args[@]}" --file "$COMPONENT_POM" --non-recursive help:evaluate -Dexpression=project.artifactId -q -DforceStdout)"
+            package_type="$(./mvnw "${maven_repo_args[@]}" --file "$COMPONENT_POM" --non-recursive help:evaluate -Dexpression=project.packaging -q -DforceStdout)"
+            echo "artifact_id=$artifact_id" >> "$GITHUB_OUTPUT"
+            echo "package_type=$package_type" >> "$GITHUB_OUTPUT"
+          else
+<% } -%>
           echo "artifact_id=$(./mvnw help:evaluate -Dexpression=project.artifactId -q -DforceStdout)" >> $GITHUB_OUTPUT
           echo "package_type=$(./mvnw help:evaluate -Dexpression=project.packaging -q -DforceStdout)" >> $GITHUB_OUTPUT
+<% if (isMonoRepo || reactorPattern) { -%>
+          fi
+<% } -%>
           echo "git_commit=$(git rev-parse --verify HEAD)" >> $GITHUB_OUTPUT
           echo "build_guid=uuid::$(uuidgen)" >> $GITHUB_OUTPUT
         env:
           VERSION: ${{ steps.version-detect.outputs.version }}
+<% if (isMonoRepo || reactorPattern) { -%>
+<% if (isMonoRepo) { -%>
+          MAVEN_HANDOFF: ${{ inputs.maven_handoff }}
+<% } -%>
+          COMPONENT_POM: <%- JSON.stringify(componentPomPath) %>
+<% if (reactorPattern) { -%>
+          GITHUB_USERNAME: ${{ github.actor }}
+<% } else { -%>
+          GITHUB_USERNAME: ${{ inputs.maven_handoff && github.actor || '' }}
+<% } -%>
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+<% if (toolsBuildSecrets) { for (const secret of toolsBuildSecrets.split(',')) { -%>
+          <%= secret.toUpperCase() %>: ${{ secrets.<%= secret.toUpperCase() %> }}
+<% } } -%>
+<% } -%>
       - name: Build intention
         if: ${{ env.BROKER_ENABLED == 'true' }}
         run: sh ./.github/workflows/build-intention-<%= serviceName %>.sh
@@ -146,11 +249,31 @@ jobs:
         working-directory: ./
         run: |
           source ./env.sh build ./<%= relativePath %> --skip-vault
+<% if (isMonoRepo || reactorPattern) { -%>
+          maven_repo_args=()
+          if [[ "${MAVEN_HANDOFF:-false}" == "true" || "<%= reactorPattern %>" == "true" ]]; then
+            unset MAVEN_ARGS
+          fi
+          if [[ "${MAVEN_HANDOFF:-false}" == "true" ]]; then
+            maven_repo_args+=("-Dmaven.repo.local=$RUNNER_TEMP/maven-repository")
+          fi
+<% } -%>
           PACKAGE_DIR="${PUBLISH_DIR:-<%= publishDirectory %>}"
           PACKAGE_DIR="${PACKAGE_DIR%% *}"
-          ./mvnw <%= mavenBuildCommand %> -Dpublish.dir="$PACKAGE_DIR"
+<% if (reactorPattern) { -%>
+          group_id="$(./mvnw "${maven_repo_args[@]}" --file "$COMPONENT_POM" --non-recursive help:evaluate -Dexpression=project.groupId -q -DforceStdout)"
+          if [[ ! "$group_id" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]*$ || ! "$ARTIFACT_ID" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]*$ ]]; then
+            echo "::error::Invalid reactor project coordinates: $group_id:$ARTIFACT_ID"
+            exit 1
+          fi
+          echo "Building reactor project $group_id:$ARTIFACT_ID"
+          ./mvnw <%= mavenBuildCommand %> --file "$REACTOR_POM" --projects "$group_id:$ARTIFACT_ID"<% if (reactorDependencies === 'also-make') { %> --also-make<% } %> -Dpublish.dir="$PACKAGE_DIR" "${maven_repo_args[@]}"
+<% } else { -%>
+          ./mvnw <%= mavenBuildCommand %> -Dpublish.dir="$PACKAGE_DIR"<% if (isMonoRepo) { %> "${maven_repo_args[@]}"<% } %>
+<% } -%>
           ARTIFACT_ROOT="<%= (relativePath) ? './' + relativePath + '/': ''%><%= pomRoot %>"
-          ARTIFACT_FILE="$ARTIFACT_ROOT""target/${ARTIFACT_ID}-${PROJECT_VERSION}.${PACKAGE_TYPE}"
+          ARTIFACT_ROOT="${ARTIFACT_ROOT:-.}"
+          ARTIFACT_FILE="${ARTIFACT_ROOT%/}/target/${ARTIFACT_ID}-${PROJECT_VERSION}.${PACKAGE_TYPE}"
           if [ ! -f "$ARTIFACT_FILE" ]; then
             echo "::error ::Expected Maven output not found: $ARTIFACT_FILE"
             exit 1
@@ -159,6 +282,21 @@ jobs:
           mkdir -p "$PACKAGE_DIR"
           unzip -o "$ARTIFACT_FILE" -d "$PACKAGE_DIR"
         env:
+<% if (isMonoRepo) { -%>
+<% if (reactorPattern) { -%>
+          GITHUB_USERNAME: ${{ github.actor }}
+<% } else { -%>
+          GITHUB_USERNAME: ${{ inputs.maven_handoff && github.actor || '' }}
+<% } -%>
+          MAVEN_HANDOFF: ${{ inputs.maven_handoff }}
+<% } -%>
+<% if (reactorPattern) { -%>
+<% if (!isMonoRepo) { -%>
+          GITHUB_USERNAME: ${{ github.actor }}
+<% } -%>
+          COMPONENT_POM: <%- JSON.stringify(componentPomPath) %>
+          REACTOR_POM: <%- JSON.stringify(reactorPomPath) %>
+<% } -%>
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 <% if (toolsBuildSecrets) { for (const secret of toolsBuildSecrets.split(',')) { -%>
           <%= secret.toUpperCase() %>: ${{ secrets.<%= secret.toUpperCase() %> }}
@@ -176,7 +314,7 @@ jobs:
           service_name: <%= serviceName %>
           license: <%= license %>
           project_tag: ${{ steps.set-build-output-parameters.outputs.project_version }}
-          publish_dir: <%= publishArtifactSuffix %>
+          publish_dir:<% if (publishArtifactSuffix) { %> <%= publishArtifactSuffix %><% } %>
           working_directory: ./<%= publishRelativePath %>
           github_token: ${{ secrets.GITHUB_TOKEN }}
       - name: Send build info
@@ -199,17 +337,222 @@ jobs:
         working-directory: ./
         run: |
           source ./env.sh build ./<%= relativePath %> --skip-vault
+<% if (isMonoRepo || reactorPattern) { -%>
+          if [[ "${MAVEN_HANDOFF:-false}" == "true" || "<%= reactorPattern %>" == "true" ]]; then
+            unset MAVEN_ARGS
+          fi
+<% } -%>
           PACKAGE_DIR="${PUBLISH_DIR:-<%= publishDirectory %>}"
           PACKAGE_DIR="${PACKAGE_DIR%% *}"
+<% if (isMonoRepo || reactorPattern) { -%>
+          if [[ "${MAVEN_HANDOFF:-false}" == "true" || "<%= reactorPattern %>" == "true" ]]; then
+            maven_args=(<%= mavenBuildCommand %>)
+            deploy_goals=0
+            deploy_index=-1
+            for i in "${!maven_args[@]}"; do
+              case "${maven_args[$i]}" in
+                --file|-f|-f?*|--file=*|--projects|-pl|-pl?*|--projects=*|--also-make|--also-make-dependents|-am|-amd|--resume-from|-rf|-rf?*|--resume-from=*)
+                  echo "::error::Maven handoff selects the catalog component POM; remove Maven project-selection arguments."
+                  exit 1
+                  ;;
+                deploy:*|org.apache.maven.plugins:maven-deploy-plugin:*)
+                  echo "::error::Maven handoff does not allow explicit deploy plugin goals."
+                  exit 1
+                  ;;
+              esac
+              if [[ "${maven_args[$i]}" == "deploy" ]]; then
+                deploy_goals=$((deploy_goals + 1))
+                deploy_index=$i
+              fi
+            done
+            if [[ "$deploy_goals" != "1" ]]; then
+              echo "::error::Maven handoff requires exactly one deploy lifecycle goal in mavenBuildCommand."
+              exit 1
+            fi
+            maven_repo_args=()
+            if [[ "${MAVEN_HANDOFF:-false}" == "true" ]]; then
+              maven_repo_args+=("-Dmaven.repo.local=$RUNNER_TEMP/maven-repository")
+            fi
+            publish_maven=true
+            if [[ "${MAVEN_HANDOFF:-false}" == "true" && "$PUBLISH_MAVEN" != "true" ]]; then
+              publish_maven=false
+            fi
+<% if (reactorPattern) { -%>
+<% if (isMonoRepo && reactorDependencies === 'also-make') { -%>
+            effective_args=()
+            if [[ "${MAVEN_HANDOFF:-false}" == "true" ]]; then
+              expect_value=false
+              for arg in <%= mavenBuildCommand %>; do
+                if [[ "$expect_value" == "true" ]]; then
+                  effective_args+=("$arg")
+                  expect_value=false
+                  continue
+                fi
+                case "$arg" in
+                  -P|--activate-profiles|-s|--settings|-gs|--global-settings|-D|--define|-T|--threads)
+                    effective_args+=("$arg")
+                    expect_value=true
+                    ;;
+                  -*) effective_args+=("$arg") ;;
+                  clean|validate|initialize|generate-sources|process-sources|generate-resources|process-resources|compile|process-classes|generate-test-sources|process-test-sources|generate-test-resources|process-test-resources|test-compile|process-test-classes|test|prepare-package|package|pre-integration-test|integration-test|post-integration-test|verify|install|deploy|*:*) ;;
+                  *) echo "::error::Unsupported Maven argument for reactor discovery: $arg"; exit 1 ;;
+                esac
+              done
+              if [[ "$expect_value" == "true" ]]; then
+                echo "::error::A Maven option is missing its value."
+                exit 1
+              fi
+            fi
+<% } -%>
+            group_id="$(./mvnw <% if (isMonoRepo && reactorDependencies === 'also-make') { %>"${effective_args[@]}" <% } %>"${maven_repo_args[@]}" --file "$COMPONENT_POM" --non-recursive help:evaluate -Dexpression=project.groupId -q -DforceStdout)"
+            artifact_id="$(./mvnw <% if (isMonoRepo && reactorDependencies === 'also-make') { %>"${effective_args[@]}" <% } %>"${maven_repo_args[@]}" --file "$COMPONENT_POM" --non-recursive help:evaluate -Dexpression=project.artifactId -q -DforceStdout)"
+            if [[ ! "$group_id" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]*$ || ! "$artifact_id" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]*$ ]]; then
+              echo "::error::Invalid reactor project coordinates: $group_id:$artifact_id"
+              exit 1
+            fi
+            echo "Building reactor project $group_id:$artifact_id"
+            maven_args+=(--file "$REACTOR_POM" --projects "$group_id:$artifact_id")
+<% } else { -%>
+            maven_args+=(--file "$COMPONENT_POM" --non-recursive)
+<% } -%>
+            maven_args+=("${maven_repo_args[@]}")
+            if [[ "$publish_maven" != "true" ]]; then
+              maven_args[$deploy_index]=install
+            fi
+<% if (reactorPattern && reactorDependencies === 'also-make') { -%>
+<% if (isMonoRepo) { -%>
+            if [[ "${MAVEN_HANDOFF:-false}" == "true" ]]; then
+              ./mvnw "${effective_args[@]}" "${maven_repo_args[@]}" --file "$REACTOR_POM" --projects "$group_id:$artifact_id" --also-make help:effective-pom -Doutput="$RUNNER_TEMP/reactor-poms.xml"
+              python3 - "$RUNNER_TEMP/reactor-poms.xml" > "$RUNNER_TEMP/reactor-coordinates.tsv" <<'PY'
+          import re
+          import sys
+          import xml.etree.ElementTree as ET
+
+          root = ET.parse(sys.argv[1]).getroot()
+          projects = [root] if root.tag.endswith("project") else list(root)
+          seen = set()
+          for project in projects:
+              values = [project.findtext(f"{{*}}{field}") for field in ("groupId", "artifactId", "version")]
+              if any(not value or not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]*", value) for value in values):
+                  sys.exit("Invalid Maven reactor coordinates")
+              coordinate = tuple(values)
+              if coordinate in seen:
+                  sys.exit("Duplicate Maven reactor coordinates")
+              seen.add(coordinate)
+              print("\t".join(values))
+          if not seen:
+              sys.exit("Maven selected no reactor projects")
+          PY
+              jq -e 'type == "array" and all(.[]; type == "string" and length > 0)' <<< "$MAVEN_REACTOR_CATALOG_POMS" > /dev/null
+              while IFS= read -r pom; do
+                [[ -z "$pom" ]] && continue
+                expected_group="$(./mvnw "${effective_args[@]}" "${maven_repo_args[@]}" --file "$pom" --non-recursive help:evaluate -Dexpression=project.groupId -q -DforceStdout)"
+                expected_artifact="$(./mvnw "${effective_args[@]}" "${maven_repo_args[@]}" --file "$pom" --non-recursive help:evaluate -Dexpression=project.artifactId -q -DforceStdout)"
+                if ! awk -F $'\t' -v group="$expected_group" -v artifact="$expected_artifact" '$1 == group && $2 == artifact { found=1 } END { exit !found }' "$RUNNER_TEMP/reactor-coordinates.tsv"; then
+                  echo "::error::Cataloged reactor dependency is not selected by Maven: $pom"
+                  exit 1
+                fi
+              done < <(jq -r '.[]' <<< "$MAVEN_REACTOR_CATALOG_POMS")
+            fi
+<% } -%>
+<% } -%>
+<% if (artifactRepositoryType === 'GitHubPackages') { -%>
+            if [[ "${MAVEN_HANDOFF:-false}" == "true" && "$publish_maven" == "true" ]]; then
+              maven_args+=("-DaltDeploymentRepository=github::https://maven.pkg.github.com/$GITHUB_REPOSITORY" "-DdeployAtEnd=true")
+            fi
+<% } -%>
+<% if (reactorPattern && reactorDependencies === 'also-make') { -%>
+            maven_args+=(--also-make)
+<% } -%>
+            ./mvnw "${maven_args[@]}" -Dpublish.dir="$PACKAGE_DIR"
+          else
+<% } -%>
           ./mvnw <%= mavenBuildCommand %> -Dpublish.dir="$PACKAGE_DIR"
+<% if (isMonoRepo || reactorPattern) { -%>
+          fi
+<% } -%>
         env:
           VERSION: ${{ steps.version-detect.outputs.version }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+<% if (isMonoRepo) { -%>
+<% if (reactorPattern) { -%>
+          GITHUB_USERNAME: ${{ github.actor }}
+<% } else { -%>
+          GITHUB_USERNAME: ${{ inputs.maven_handoff && github.actor || '' }}
+<% } -%>
+          MAVEN_HANDOFF: ${{ inputs.maven_handoff }}
+<% } else if (reactorPattern) { -%>
+          GITHUB_USERNAME: ${{ github.actor }}
+<% } -%>
+<% if (isMonoRepo || reactorPattern) { -%>
+          COMPONENT_POM: <%- JSON.stringify(componentPomPath) %>
+<% if (reactorPattern) { -%>
+          REACTOR_POM: <%- JSON.stringify(reactorPomPath) %>
+<% } -%>
+<% if (isMonoRepo) { -%>
+          PUBLISH_MAVEN: ${{ (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (inputs.maven_manual_snapshots && github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/')) || (inputs.maven_pr_snapshots && github.event_name == 'pull_request' && github.event.action == 'synchronize' && github.event.pull_request.base.ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository) }}
+<% if (reactorPattern && reactorDependencies === 'also-make' && type === 'library') { -%>
+          MAVEN_REACTOR_CATALOG_POMS: ${{ inputs.maven_reactor_catalog_poms }}
+<% } -%>
+<% } -%>
+<% } -%>
 <% if (toolsBuildSecrets) { for (const secret of toolsBuildSecrets.split(',')) { -%>
           <%= secret.toUpperCase() %>: ${{ secrets.<%= secret.toUpperCase() %> }}
 <% } } -%>
           BUILD_NUMBER: ${{ github.run_number }}
           BUILD_URL: ${{ github.repositoryUrl }}
+<% if (isMonoRepo && type === 'library') { -%>
+      - name: Stage Maven artifact for this run
+        if: ${{ inputs.maven_handoff }}
+        shell: bash
+        run: |
+          set -euo pipefail
+<% if (reactorPattern && reactorDependencies === 'also-make') { -%>
+          while IFS=$'\t' read -r group_id artifact_id version; do
+            artifact_path="${group_id//.//}/$artifact_id/$version"
+            source_path="$RUNNER_TEMP/maven-repository/$artifact_path"
+            if [[ ! -d "$source_path" ]]; then
+              echo "::error::The Maven build did not install $group_id:$artifact_id:$version."
+              exit 1
+            fi
+            mkdir -p "$RUNNER_TEMP/maven-artifacts/$(dirname "$artifact_path")"
+            cp -R "$source_path" "$RUNNER_TEMP/maven-artifacts/$artifact_path"
+          done < "$RUNNER_TEMP/reactor-coordinates.tsv"
+<% } else { -%>
+          group_id="$(./mvnw -Dmaven.repo.local="$RUNNER_TEMP/maven-repository" --file "$COMPONENT_POM" --non-recursive help:evaluate -Dexpression=project.groupId -q -DforceStdout)"
+          artifact_id="$(./mvnw -Dmaven.repo.local="$RUNNER_TEMP/maven-repository" --file "$COMPONENT_POM" --non-recursive help:evaluate -Dexpression=project.artifactId -q -DforceStdout)"
+          version="$(./mvnw -Dmaven.repo.local="$RUNNER_TEMP/maven-repository" --file "$COMPONENT_POM" --non-recursive help:evaluate -Dexpression=project.version -q -DforceStdout)"
+          for value in "$group_id" "$artifact_id" "$version"; do
+            if [[ ! "$value" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]*$ ]]; then
+              echo "::error::Invalid Maven artifact coordinates: $value"
+              exit 1
+            fi
+          done
+          artifact_path="${group_id//.//}/$artifact_id/$version"
+          source_path="$RUNNER_TEMP/maven-repository/$artifact_path"
+          if [[ ! -d "$source_path" ]]; then
+            echo "::error::The Maven build did not install $group_id:$artifact_id:$version."
+            exit 1
+          fi
+          mkdir -p "$RUNNER_TEMP/maven-artifacts/$(dirname "$artifact_path")"
+          cp -R "$source_path" "$RUNNER_TEMP/maven-artifacts/$artifact_path"
+<% } -%>
+        env:
+          COMPONENT_POM: <%- JSON.stringify(componentPomPath) %>
+          VERSION: ${{ steps.version-detect.outputs.version }}
+          GITHUB_USERNAME: ${{ github.actor }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+<% if (toolsBuildSecrets) { for (const secret of toolsBuildSecrets.split(',')) { -%>
+          <%= secret.toUpperCase() %>: ${{ secrets.<%= secret.toUpperCase() %> }}
+<% } } -%>
+      - name: Upload Maven artifact for this run
+        if: ${{ inputs.maven_handoff }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: maven-<%= serviceName %>
+          path: ${{ runner.temp }}/maven-artifacts
+          if-no-files-found: error
+<% } -%>
       - name: Close intention
         if: ${{ success() && env.INTENTION_TOKEN != '' && env.BROKER_ENABLED == 'true' }}
         uses: bcgov-nr/action-broker-intention-close@v3
@@ -242,4 +585,3 @@ jobs:
           COMMIT_HASH: ${{ steps.set-build-output-parameters.outputs.git_commit }}
           PROJECT_VERSION: ${{ steps.set-build-output-parameters.outputs.project_version }}
           ARTIFACT_SHA256: ${{ steps.publish-artifact.outputs.artifact_sha256 || 'N/A' }}
-

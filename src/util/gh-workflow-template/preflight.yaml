@@ -45,7 +45,7 @@ jobs:
           PREFLIGHT_CONTEXT: ${{ inputs.preflight_context }}
         shell: bash
         run: |
-          FIX_HINT="If this is the wrong secret, change the Client ID (playbook.io.nrs.gov.bc.ca/clientId in catalog-info.yaml) and regenerate."
+          FIX_HINT="If this is the wrong secret, change the Client ID (clientId in catalog-composer.yaml) and regenerate."
           if [[ -n "$BROKER_JWT" ]]; then
             echo "enabled=true" >> "$GITHUB_OUTPUT"
           elif [[ "$PREFLIGHT_CONTEXT" == "build" ]]; then

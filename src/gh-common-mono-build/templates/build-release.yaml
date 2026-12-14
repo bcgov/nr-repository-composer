@@ -33,8 +33,6 @@ jobs:
 <% if (service.reactorGroup && service.reactorCatalogPoms.length) { -%>
       maven_reactor_catalog_poms: '<%- JSON.stringify(service.reactorCatalogPoms) %>'
 <% } -%>
-      maven_manual_snapshots: <%= manualSnapshots %>
-      maven_pr_snapshots: <%= prSnapshots %>
 <% } -%>
     secrets: inherit
 <% } -%>

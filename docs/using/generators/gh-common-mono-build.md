@@ -46,8 +46,6 @@ spec:
   answers:
     mavenMonorepoHandoff: true
     configuredBuildsOnly: true
-    mavenPublishManualSnapshots: false
-    mavenPublishPrSnapshots: false
 ```
 
 List components in the root Location and declare component `dependsOn`
@@ -71,23 +69,20 @@ Later jobs download those artifacts into an isolated local Maven repository;
 they do not depend on a shared snapshot tag. Non-Maven workflows are unchanged.
 
 Library commands must contain exactly one `deploy` lifecycle goal and must not
-invoke deploy plugin goals or select a POM or reactor projects. On a `v*` tag
-push, each library job deploys its selected projects to the configured Maven
-repository. With `also-make`, every upstream project selected by Maven is
+invoke deploy plugin goals or select a POM or reactor projects. Each library
+job deploys its selected projects to the configured Maven repository whenever
+the build produces an artifact for external consumption: `v*` tag pushes,
+manual branch runs, and pushes that update an existing PR from the same
+repository targeting `main`. PR creation, reopening, and fork PRs do not
+publish. With `also-make`, every upstream project selected by Maven is
 published too; changes to the Maven dependency graph can change publication
-scope. On other builds it uses `install` instead, unless the corresponding
-snapshot option is enabled:
+scope. On builds that do not publish, the job uses `install` instead.
 
-- `mavenPublishManualSnapshots`: publish on manual **branch** runs.
-- `mavenPublishPrSnapshots`: publish when a push updates an existing PR from
-  the same repository targeting `main`; PR creation, reopening, and fork PRs
-  do not publish.
-
-Both options default to `false`. When either is enabled, non-release versions
-use `<DEFAULT_VERSION>-SNAPSHOT`; separate runs can overwrite the same published
-snapshot. The in-run artifact handoff remains isolated even when publishing is
-disabled. Maven release versions may be immutable, so a partially published
-release must be investigated before retrying.
+Non-release versions use `<DEFAULT_VERSION>-SNAPSHOT`; separate runs can
+overwrite the same published snapshot. The in-run artifact handoff remains
+isolated even when a build does not publish. Maven release versions may be
+immutable, so a partially published release must be investigated before
+retrying.
 
 Each component's POM must be valid as an independent Maven project, use the same
 CI-friendly `${revision}`, activate that revision from the `VERSION` environment

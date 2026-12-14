@@ -46,12 +46,12 @@ With `mavenMonorepoHandoff: true` in the root composer answers, library jobs
 stage each selected project's artifact for dependent jobs
 in the same workflow run. Consumers restore them into an isolated Maven
 repository; this does not grant access to external private packages. Libraries
-are deployed on `v*` tag pushes, which are not restricted to `main`. Manual
-branch and eligible same-repository PR snapshot publication are separate
-options and default to false; do not enable them without approval. Published
-snapshots can be overwritten by later runs. With `also-make`, a library job
-publishes all selected upstream projects. Review the Maven graph for unintended
-publication whenever dependencies change.
+are deployed on `v*` tag pushes, which are not restricted to `main`, on manual
+branch runs, and on pushes that update an existing same-repository PR
+targeting `main`; PR creation, reopening, and fork PRs do not publish.
+Published snapshots can be overwritten by later runs. With `also-make`, a
+library job publishes all selected upstream projects. Review the Maven graph
+for unintended publication whenever dependencies change.
 
 After approval and preflight, create or update the root Location and component
 catalogs using the reviewed graph, preserving known dependencies. If generating

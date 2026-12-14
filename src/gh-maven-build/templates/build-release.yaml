@@ -36,12 +36,6 @@ concurrency:
         type: string
         default: '[]'
 <% } -%>
-      maven_manual_snapshots:
-        type: boolean
-        default: false
-      maven_pr_snapshots:
-        type: boolean
-        default: false
 <% } -%>
 
 env:
@@ -103,10 +97,6 @@ jobs:
         with:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           DEFAULT_VERSION: ${{ env.DEFAULT_VERSION }}
-<% if (isMonoRepo) { -%>
-          MANUAL_SNAPSHOT: ${{ inputs.maven_handoff && inputs.maven_manual_snapshots }}
-          STANDARD_SNAPSHOT: ${{ inputs.maven_handoff && (inputs.maven_manual_snapshots || inputs.maven_pr_snapshots) }}
-<% } -%>
       - name: Checkout repository
         uses: actions/checkout@v7
         with:
@@ -490,7 +480,7 @@ jobs:
           REACTOR_POM: <%- JSON.stringify(reactorPomPath) %>
 <% } -%>
 <% if (isMonoRepo) { -%>
-          PUBLISH_MAVEN: ${{ (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (inputs.maven_manual_snapshots && github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/')) || (inputs.maven_pr_snapshots && github.event_name == 'pull_request' && github.event.action == 'synchronize' && github.event.pull_request.base.ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository) }}
+          PUBLISH_MAVEN: ${{ github.event_name != 'pull_request' || (github.event.action == 'synchronize' && github.event.pull_request.base.ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository) }}
 <% if (reactorPattern && reactorDependencies === 'also-make' && type === 'library') { -%>
           MAVEN_REACTOR_CATALOG_POMS: ${{ inputs.maven_reactor_catalog_poms }}
 <% } -%>

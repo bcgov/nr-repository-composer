@@ -105,15 +105,10 @@ export default class extends Generator {
     });
 
     const mavenHandoff = config.getPath('mavenMonorepoHandoff') ?? false;
-    const manualSnapshots =
-      config.getPath('mavenPublishManualSnapshots') ?? false;
-    const prSnapshots = config.getPath('mavenPublishPrSnapshots') ?? false;
     const configuredBuildsOnly =
       config.getPath('configuredBuildsOnly') ?? false;
     for (const [name, value] of [
       ['mavenMonorepoHandoff', mavenHandoff],
-      ['mavenPublishManualSnapshots', manualSnapshots],
-      ['mavenPublishPrSnapshots', prSnapshots],
       ['configuredBuildsOnly', configuredBuildsOnly],
     ] as const) {
       if (typeof value !== 'boolean') {
@@ -339,8 +334,6 @@ export default class extends Generator {
       {
         services: buildServices,
         mavenHandoff,
-        manualSnapshots,
-        prSnapshots,
       },
     );
   }

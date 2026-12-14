@@ -1009,11 +1009,11 @@ esac
     });
 
     it.each([
-      ['true', '1.15.0-SNAPSHOT'],
-      ['false', '1.15.0-42-SNAPSHOT'],
+      ['42', '1.15.0-42-SNAPSHOT'],
+      ['feature-branch', '1.15.0-feature-branch-SNAPSHOT'],
     ])(
-      'uses the expected snapshot version when enabled=%s',
-      (enabled, expected) => {
+      'uses the version modifier %s in the snapshot version',
+      (modifier, expected) => {
         const action = parseYaml(
           ejs.render(
             fs.readFileSync(
@@ -1028,10 +1028,9 @@ esac
         );
         const script = setVersion.run
           .replace("${{ startsWith(github.ref, 'refs/tags/v') }}", 'false')
-          .replace('${{ github.ref_name }}', 'branch')
           .replace(
             '${{ steps.lookup-pr-merge-ref.outputs.version_modifier }}',
-            '42',
+            modifier,
           );
         const directory = fs.mkdtempSync(
           path.join(os.tmpdir(), 'maven-version-'),
@@ -1043,8 +1042,6 @@ esac
               ...process.env,
               GITHUB_OUTPUT: output,
               DEFAULT_VERSION: '1.15.0-SNAPSHOT',
-              MANUAL_SNAPSHOT: 'false',
-              STANDARD_SNAPSHOT: enabled,
             },
             encoding: 'utf8',
           });
@@ -1057,6 +1054,21 @@ esac
         }
       },
     );
+
+    it('always publishes library artifacts from monorepo handoff builds', () => {
+      const publish = steps.find(
+        (step) => step.name === 'Publish library artifact',
+      );
+      expect(publish.env.PUBLISH_MAVEN).toBe(
+        "${{ github.event_name != 'pull_request' || (github.event.action == 'synchronize' && github.event.pull_request.base.ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository) }}",
+      );
+      expect(
+        workflow.on.workflow_call.inputs.maven_manual_snapshots,
+      ).toBeUndefined();
+      expect(
+        workflow.on.workflow_call.inputs.maven_pr_snapshots,
+      ).toBeUndefined();
+    });
   });
 
   it.each([

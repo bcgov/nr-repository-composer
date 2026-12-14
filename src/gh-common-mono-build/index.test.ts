@@ -215,8 +215,6 @@ describe('monorepo build dependencies', () => {
       ],
       {
         mavenMonorepoHandoff: true,
-        mavenPublishManualSnapshots: true,
-        mavenPublishPrSnapshots: false,
       },
     );
     expect(workflow.jobs.app.needs).toEqual(['client']);
@@ -227,8 +225,6 @@ describe('monorepo build dependencies', () => {
     ]);
     expect(workflow.jobs.parent.with.maven_dependencies).toBe('[]');
     expect(workflow.jobs.app.with.maven_handoff).toBe(true);
-    expect(workflow.jobs.app.with.maven_manual_snapshots).toBe(true);
-    expect(workflow.jobs.app.with.maven_pr_snapshots).toBe(false);
     expect(workflow.jobs.other.with).toBeUndefined();
   });
 

@@ -2,8 +2,6 @@ import chalk from 'chalk';
 import * as fs from 'node:fs';
 import path from 'path';
 import { BaseGenerator } from '../util/base-generator.js';
-import { BackstageStorage } from '../util/backstage.storage.js';
-import { BACKSTAGE_KIND_LOCATION } from '../util/yaml.js';
 import {
   destinationGitPath,
   isMonoRepo,
@@ -27,9 +25,6 @@ import {
   PROMPT_PUBLISH_ARTIFACT_SUFFIX,
   PROMPT_PUBLISH_BASE_DIRECTORY,
   PROMPT_POM_ROOT,
-  PROMPT_REACTOR_PATTERN,
-  PROMPT_REACTOR_POM,
-  PROMPT_REACTOR_DEPENDENCIES,
   PROMPT_TOOLS_BUILD_SECRETS,
   PROMPT_TOOLS_LOCAL_BUILD_SECRETS,
   PROMPT_TYPE,
@@ -38,7 +33,6 @@ import {
 } from '../util/prompts.js';
 import { copyCommonBuildWorkflows, rmIfExists } from '../util/copyworkflows.js';
 import { writeJavaMavenFiles } from '../util/pd-helpers.js';
-import { OPTION_HEADLESS } from '../util/options.js';
 
 export function suggestReactorPom(
   catalogDir: string,
@@ -47,87 +41,21 @@ export function suggestReactorPom(
 ): string | undefined {
   const componentDir = path.resolve(catalogDir, componentPomRoot);
   const root = path.resolve(repositoryRoot);
+  const componentPom = path.join(componentDir, 'pom.xml');
   let directory = path.dirname(componentDir);
   while (directory === root || directory.startsWith(`${root}${path.sep}`)) {
     const pom = path.join(directory, 'pom.xml');
-    if (fs.existsSync(pom)) return path.relative(catalogDir, pom) || 'pom.xml';
+    if (
+      fs.existsSync(pom) &&
+      fs.statSync(pom).isFile() &&
+      path.resolve(pom) !== path.resolve(componentPom)
+    ) {
+      return path.relative(catalogDir, pom) || 'pom.xml';
+    }
     if (directory === root) break;
     directory = path.dirname(directory);
   }
-  const componentPom = path.join(componentDir, 'pom.xml');
-  return fs.existsSync(componentPom)
-    ? path.relative(catalogDir, componentPom) || 'pom.xml'
-    : undefined;
-}
-
-export function validateReactorAnswers(
-  answers: Record<string, unknown>,
-  catalogDir: string,
-  repositoryRoot: string,
-): void {
-  if (typeof answers.reactorPattern !== 'boolean') {
-    throw new Error('reactorPattern must be a boolean');
-  }
-  if (!answers.reactorPattern) return;
-  if (
-    typeof answers.reactorPom !== 'string' ||
-    !answers.reactorPom.trim() ||
-    path.isAbsolute(answers.reactorPom)
-  ) {
-    throw new Error('reactorPom must be a relative path to a reactor POM');
-  }
-  if (
-    answers.reactorDependencies !== 'selected-only' &&
-    answers.reactorDependencies !== 'also-make'
-  ) {
-    throw new Error('Choose reactorDependencies: selected-only or also-make');
-  }
-  if (typeof answers.mavenBuildCommand !== 'string') {
-    throw new Error('mavenBuildCommand is required for a reactor build');
-  }
-  const commandArgs = answers.mavenBuildCommand.trim().split(/\s+/);
-  if (
-    commandArgs.some((arg) =>
-      /^(?:--file(?:=|$)|-f|--projects(?:=|$)|-pl|--also-make(?:-dependents)?$|-am(?:d)?$|--resume-from(?:=|$)|-rf)/.test(
-        arg,
-      ),
-    )
-  ) {
-    throw new Error(
-      'Reactor builds select the POM and project; remove project-selection arguments from mavenBuildCommand',
-    );
-  }
-  if (
-    answers.type !== 'library' &&
-    commandArgs.some((arg) =>
-      /^(?:deploy|deploy:.*|org\.apache\.maven\.plugins:maven-deploy-plugin:.*)$/.test(
-        arg,
-      ),
-    )
-  ) {
-    throw new Error('A reactor service must not deploy Maven artifacts');
-  }
-  if (typeof answers.pomRoot !== 'string' || path.isAbsolute(answers.pomRoot)) {
-    throw new Error('pomRoot must be relative to the component catalog');
-  }
-  const root = path.resolve(repositoryRoot);
-  const realRoot = fs.realpathSync(root);
-  for (const [name, file] of [
-    ['reactorPom', path.resolve(catalogDir, answers.reactorPom)],
-    ['component POM', path.resolve(catalogDir, answers.pomRoot, 'pom.xml')],
-  ]) {
-    const relative = path.relative(root, file);
-    if (
-      relative.startsWith(`..${path.sep}`) ||
-      relative === '..' ||
-      path.isAbsolute(relative) ||
-      !fs.existsSync(file) ||
-      !fs.statSync(file).isFile() ||
-      path.relative(realRoot, fs.realpathSync(file)).startsWith(`..${path.sep}`)
-    ) {
-      throw new Error(`${name} must be an existing file inside the repository`);
-    }
-  }
+  return undefined;
 }
 
 const questions = [
@@ -140,17 +68,6 @@ const questions = [
   PROMPT_JAVA_VERSION,
   PROMPT_JAVA_PATTERN,
   PROMPT_POM_ROOT,
-  PROMPT_REACTOR_PATTERN,
-  {
-    ...PROMPT_REACTOR_POM,
-    default: (answers) =>
-      suggestReactorPom(
-        process.cwd(),
-        answers.pomRoot,
-        destinationGitPath('.'),
-      ),
-  },
-  PROMPT_REACTOR_DEPENDENCIES,
   PROMPT_OCI_ARTIFACTS,
   {
     ...PROMPT_PUBLISH_ARTIFACT_SUFFIX,
@@ -173,17 +90,6 @@ const questions = [
       `--batch-mode -Dmaven.test.skip=true -Pgithub clean ${answers.type !== 'library' ? 'package' : 'deploy'}`,
   },
 ];
-
-export function isMavenMonorepo(
-  subdirectory: boolean,
-  catalog: BackstageStorage,
-): boolean {
-  return (
-    subdirectory ||
-    (catalog.getPath('mavenMonorepoHandoff') === true &&
-      catalog.kindDocs(BACKSTAGE_KIND_LOCATION).length > 0)
-  );
-}
 
 /**
  * Generate the CI workflow and NR Broker intention files needed for Java/Tomcat Maven builds in GitHub
@@ -211,20 +117,6 @@ export default class extends BaseGenerator {
     const removedProps = this.backstageConfig.processDeprecated();
     this.showGeneratorDeprecationWarning =
       removedProps.indexOf(PROMPT_DEPLOY_ON_PREM.name) !== -1;
-    if (
-      this.options[OPTION_HEADLESS.name] &&
-      this.backstageConfig.get('reactorPattern') === undefined
-    ) {
-      this.backstageConfig.set('reactorPattern', false);
-    }
-  }
-
-  _postPrompt() {
-    validateReactorAnswers(
-      this.answers,
-      this.destinationPath(),
-      destinationGitPath('.'),
-    );
   }
 
   async prompting() {
@@ -234,7 +126,14 @@ export default class extends BaseGenerator {
   // Generate GitHub workflows and NR Broker intention files
   writingWorkflow() {
     const relativePath = relativeGitPath();
-    const mavenMonorepo = isMavenMonorepo(isMonoRepo(), this.backstageConfig);
+    const monorepo = isMonoRepo() ? true : undefined;
+    const reactorPom = suggestReactorPom(
+      this.destinationPath(),
+      this.answers.pomRoot,
+      destinationGitPath('.'),
+    );
+    const reactorPattern = Boolean(reactorPom);
+    const reactorDependencies = monorepo ? 'also-make' : 'selected-only';
     const hasBrokerClientId = Boolean(this.answers.clientId.trim());
     const brokerJwt = this.answers.clientId.trim()
       ? `broker-jwt:${this.answers.clientId.trim()}`.replace(
@@ -266,11 +165,9 @@ export default class extends BaseGenerator {
           this.answers.pomRoot,
           'pom.xml',
         ),
-        reactorPattern: this.answers.reactorPattern,
-        reactorPomPath: this.answers.reactorPattern
-          ? path.join(relativePath, this.answers.reactorPom)
-          : '',
-        reactorDependencies: this.answers.reactorDependencies,
+        reactorPattern,
+        reactorPomPath: reactorPom ? path.join(relativePath, reactorPom) : '',
+        reactorDependencies,
         javaVersion: this.answers.javaVersion,
         javaPattern: this.answers.javaPattern,
         unitTestsPath: this.answers.unitTestsPath,
@@ -285,7 +182,7 @@ export default class extends BaseGenerator {
           this.answers.publishBaseDirectory || 'dist',
           (this.answers.publishArtifactSuffix || '.').split(' ')[0],
         ),
-        isMonoRepo: mavenMonorepo,
+        isMonoRepo: monorepo !== undefined,
         toolsBuildSecrets: this.answers.toolsBuildSecrets,
         mavenBuildCommand: this.answers.mavenBuildCommand,
         publishArtifactSuffix: this.answers.publishArtifactSuffix,
@@ -308,7 +205,7 @@ export default class extends BaseGenerator {
     writeJavaMavenFiles(this);
 
     // Clean up old files if they exist (may remove in future)
-    if (!mavenMonorepo) {
+    if (monorepo === undefined) {
       rmIfExists(
         this,
         destinationGitPath('.github/workflows/build-release.yaml'),

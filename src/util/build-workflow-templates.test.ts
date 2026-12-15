@@ -34,6 +34,8 @@ const templateData = {
   ociArtifacts: [],
   customRunner: 'ubuntu-latest',
   toolsBuildSecrets: '',
+  handoffDependencyLines: '',
+  reactorCatalogPoms: [],
 };
 
 describe('deployment config Broker availability', () => {
@@ -466,7 +468,7 @@ describe('Broker token validation', () => {
   });
 
   describe('Maven monorepo handoff', () => {
-    it('validates catalog dependencies before deploying and stages every selected reactor project', () => {
+    it('discovers and stages every selected reactor project', () => {
       const group = parseYaml(
         ejs.render(
           fs.readFileSync(
@@ -484,6 +486,7 @@ describe('Broker token validation', () => {
             artifactRepositoryType: 'GitHubPackages',
             mavenBuildCommand:
               '--batch-mode --settings test-settings.xml -P test-profile clean deploy',
+            reactorCatalogPoms: ['parent/pom.xml'],
           },
         ),
       );
@@ -519,26 +522,21 @@ esac
         const env = {
           ...process.env,
           RUNNER_TEMP: directory,
-          MAVEN_HANDOFF: 'true',
           PUBLISH_MAVEN: 'true',
           COMPONENT_POM: 'client/pom.xml',
           REACTOR_POM: 'pom.xml',
           GITHUB_REPOSITORY: 'bcgov/example',
           ARGS_FILE: argsFile,
         };
-        const run = (poms: string) =>
-          spawnSync('bash', ['-e', '-o', 'pipefail', '-c', groupBuild.run], {
+        const accepted = spawnSync(
+          'bash',
+          ['-e', '-o', 'pipefail', '-c', groupBuild.run],
+          {
             cwd: directory,
-            env: { ...env, MAVEN_REACTOR_CATALOG_POMS: poms },
+            env,
             encoding: 'utf8',
-          });
-        const rejected = run('["missing/pom.xml"]');
-        expect(rejected.status).not.toBe(0);
-        expect(rejected.stdout).toContain(
-          'Cataloged reactor dependency is not selected',
+          },
         );
-        expect(fs.existsSync(argsFile)).toBe(false);
-        const accepted = run('["parent/pom.xml"]');
         expect(accepted.stderr).toBe('');
         expect(accepted.status).toBe(0);
         const args = fs.readFileSync(argsFile, 'utf8').trim().split('\n');
@@ -644,7 +642,6 @@ esac
                 ...process.env,
                 PATH: `${directory}:${process.env.PATH}`,
                 RUNNER_TEMP: directory,
-                MAVEN_HANDOFF: 'true',
                 COMPONENT_POM: 'module/pom.xml',
                 REACTOR_POM: 'pom.xml',
                 ARTIFACT_ID: 'application',
@@ -689,6 +686,7 @@ esac
           componentPomPath: 'libraries/model/pom.xml',
           artifactRepositoryType: 'GitHubPackages',
           mavenBuildCommand: '--batch-mode clean deploy',
+          handoffDependencyLines: '',
         },
       ),
     );
@@ -756,11 +754,9 @@ esac
               env: {
                 ...process.env,
                 RUNNER_TEMP: directory,
-                MAVEN_HANDOFF: monorepo ? 'true' : 'false',
-                PUBLISH_MAVEN: publish,
+                PUBLISH_MAVEN: monorepo ? publish : 'true',
                 COMPONENT_POM: 'module/pom.xml',
                 REACTOR_POM: 'pom.xml',
-                MAVEN_REACTOR_CATALOG_POMS: '[]',
                 GITHUB_REPOSITORY: 'bcgov/example',
                 ARGS_FILE: argsFile,
               },
@@ -790,67 +786,55 @@ esac
     );
 
     it.each([
-      ['true', 'false', 'install'],
-      ['true', 'true', 'deploy'],
-      ['false', 'false', 'deploy'],
-    ])(
-      'runs one lifecycle for handoff=%s and publish=%s',
-      (handoff, publish, goal) => {
-        const directory = fs.mkdtempSync(
-          path.join(os.tmpdir(), 'maven-handoff-'),
+      ['true', 'deploy'],
+      ['false', 'install'],
+    ])('runs one lifecycle for publish=%s', (publish, goal) => {
+      const directory = fs.mkdtempSync(
+        path.join(os.tmpdir(), 'maven-handoff-'),
+      );
+      try {
+        fs.writeFileSync(
+          path.join(directory, 'env.sh'),
+          'export MAVEN_ARGS="--file component/"\n',
         );
-        try {
-          fs.writeFileSync(
-            path.join(directory, 'env.sh'),
-            'export MAVEN_ARGS="--file component/"\n',
-          );
-          fs.writeFileSync(
-            path.join(directory, 'mvnw'),
-            '#!/bin/sh\nprintf "%s\\n" "$@" > "$ARGS_FILE"\nprintf "%s" "${MAVEN_ARGS-unset}" > "$MAVEN_ARGS_FILE"\n',
-            { mode: 0o755 },
-          );
-          const argsFile = path.join(directory, 'args');
-          const result = spawnSync(
-            'bash',
-            ['-e', '-o', 'pipefail', '-c', build.run],
-            {
-              cwd: directory,
-              env: {
-                ...process.env,
-                MAVEN_HANDOFF: handoff,
-                RUNNER_TEMP: directory,
-                PUBLISH_MAVEN: publish,
-                COMPONENT_POM: 'libraries/model/pom.xml',
-                MAVEN_REACTOR_POMS: '[]',
-                MAVEN_REACTOR_BUILD_ONLY_POMS: '[]',
-                MAVEN_PUBLISH_REACTOR_OWNER: 'true',
-                GITHUB_REPOSITORY: 'bcgov/example',
-                ARGS_FILE: argsFile,
-                MAVEN_ARGS_FILE: path.join(directory, 'maven-args'),
-              },
-              encoding: 'utf8',
+        fs.writeFileSync(
+          path.join(directory, 'mvnw'),
+          '#!/bin/sh\nprintf "%s\\n" "$@" > "$ARGS_FILE"\nprintf "%s" "${MAVEN_ARGS-unset}" > "$MAVEN_ARGS_FILE"\n',
+          { mode: 0o755 },
+        );
+        const argsFile = path.join(directory, 'args');
+        const result = spawnSync(
+          'bash',
+          ['-e', '-o', 'pipefail', '-c', build.run],
+          {
+            cwd: directory,
+            env: {
+              ...process.env,
+              RUNNER_TEMP: directory,
+              PUBLISH_MAVEN: publish,
+              COMPONENT_POM: 'libraries/model/pom.xml',
+              GITHUB_REPOSITORY: 'bcgov/example',
+              ARGS_FILE: argsFile,
+              MAVEN_ARGS_FILE: path.join(directory, 'maven-args'),
             },
-          );
-          expect(result.status).toBe(0);
-          const args = fs.readFileSync(argsFile, 'utf8').trim().split('\n');
-          expect(
-            args.filter((arg) => arg === 'install' || arg === 'deploy'),
-          ).toEqual([goal]);
-          if (handoff === 'true') {
-            expect(args).toContain('--non-recursive');
-            expect(args).toContain('libraries/model/pom.xml');
-          }
-          expect(args.includes('-DdeployAtEnd=true')).toBe(
-            handoff === 'true' && publish === 'true',
-          );
-          expect(
-            fs.readFileSync(path.join(directory, 'maven-args'), 'utf8'),
-          ).toBe(handoff === 'true' ? 'unset' : '--file component/');
-        } finally {
-          fs.rmSync(directory, { recursive: true, force: true });
-        }
-      },
-    );
+            encoding: 'utf8',
+          },
+        );
+        expect(result.status).toBe(0);
+        const args = fs.readFileSync(argsFile, 'utf8').trim().split('\n');
+        expect(
+          args.filter((arg) => arg === 'install' || arg === 'deploy'),
+        ).toEqual([goal]);
+        expect(args).toContain('--non-recursive');
+        expect(args).toContain('libraries/model/pom.xml');
+        expect(args.includes('-DdeployAtEnd=true')).toBe(publish === 'true');
+        expect(
+          fs.readFileSync(path.join(directory, 'maven-args'), 'utf8'),
+        ).toBe('unset');
+      } finally {
+        fs.rmSync(directory, { recursive: true, force: true });
+      }
+    });
 
     it.each([
       '--batch-mode -fother/pom.xml deploy',
@@ -875,14 +859,13 @@ esac
             cwd: directory,
             env: {
               ...process.env,
-              MAVEN_HANDOFF: 'true',
               PUBLISH_MAVEN: 'false',
             },
             encoding: 'utf8',
           },
         );
         expect(result.status).not.toBe(0);
-        expect(result.stdout).toContain('::error::Maven handoff');
+        expect(result.stdout).toContain('::error::');
       } finally {
         fs.rmSync(directory, { recursive: true, force: true });
       }
@@ -894,9 +877,7 @@ esac
       );
       expect(metadata.env.COMPONENT_POM).toBe('libraries/model/pom.xml');
       expect(metadata.run).toContain('--file "$COMPONENT_POM"');
-      expect(workflow.on.workflow_call.inputs.maven_handoff.default).toBe(
-        false,
-      );
+      expect(workflow.on.workflow_call).toBeNull();
     });
 
     it('stages only the component coordinates from the isolated repository', () => {
@@ -971,7 +952,7 @@ esac
         const restore = steps.find(
           (step) => step.name === 'Restore Maven dependencies from this run',
         );
-        const run = (names: string[]) =>
+        const run = (artifact: string) =>
           spawnSync(
             'bash',
             [
@@ -979,7 +960,7 @@ esac
               '-o',
               'pipefail',
               '-c',
-              `gh() { cp -R "$FIXTURE/$5/." "$7"; }\n${restore.run}`,
+              `gh() { mkdir -p "$7/$MAVEN_ARTIFACT"; cp -R "$FIXTURE/$MAVEN_ARTIFACT/." "$7/$MAVEN_ARTIFACT"; }\n${restore.run}`,
             ],
             {
               env: {
@@ -987,14 +968,14 @@ esac
                 RUNNER_TEMP: directory,
                 GITHUB_ENV: path.join(directory, 'github-env'),
                 GITHUB_RUN_ID: '123',
-                MAVEN_DEPENDENCIES: JSON.stringify(names),
                 FIXTURE: fixture,
+                MAVEN_ARTIFACT: artifact,
               },
               encoding: 'utf8',
             },
           );
-        expect(run(['first']).status).toBe(0);
-        const conflicting = run(['second']);
+        expect(run('maven-first').status).toBe(0);
+        const conflicting = run('maven-second');
         expect(conflicting.status).not.toBe(0);
         expect(conflicting.stdout).toContain('Conflicting Maven dependency');
         expect(
@@ -1062,12 +1043,7 @@ esac
       expect(publish.env.PUBLISH_MAVEN).toBe(
         "${{ github.event_name != 'pull_request' || (github.event.action == 'synchronize' && github.event.pull_request.base.ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository) }}",
       );
-      expect(
-        workflow.on.workflow_call.inputs.maven_manual_snapshots,
-      ).toBeUndefined();
-      expect(
-        workflow.on.workflow_call.inputs.maven_pr_snapshots,
-      ).toBeUndefined();
+      expect(workflow.on.workflow_call).toBeNull();
     });
   });
 

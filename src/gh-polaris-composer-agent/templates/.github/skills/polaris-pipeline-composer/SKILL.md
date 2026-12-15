@@ -41,8 +41,8 @@ generators get jobs. Catalog-only upstream libraries can be represented by an
 Check that published POMs have resolvable parents and dependencies, including
 modules without their own publication job.
 
-With `mavenMonorepoHandoff: true` in the root composer answers, library jobs
-stage each selected project's artifact for dependent jobs
+Orchestrated Maven jobs always receive artifact-handoff inputs, so library
+jobs stage each selected project's artifact for dependent jobs
 in the same workflow run. Consumers restore them into an isolated Maven
 repository; this does not grant access to external private packages. Libraries
 are deployed on `v*` tag pushes, which are not restricted to `main`, on manual

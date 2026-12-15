@@ -6,9 +6,6 @@ import {
   PROMPT_LICENSE,
   PROMPT_NODE_VERSION,
   PROMPT_JAVA_VERSION,
-  PROMPT_REACTOR_PATTERN,
-  PROMPT_REACTOR_POM,
-  PROMPT_REACTOR_DEPENDENCIES,
   PROMPT_ARTIFACT_REPOSITORY_PATH,
   PROMPT_TOOLS_LOCAL_BUILD_SECRETS,
   PROMPT_AUTO_DEPLOY_EPHEMERAL,
@@ -158,16 +155,6 @@ describe('getPromptToLongMessage', () => {
   it('omits the Backstage path for composer-owned prompts', () => {
     const message = getPromptToLongMessage(PROMPT_NODE_VERSION);
     expect(message).toContain(PROMPT_NODE_VERSION.message);
-    expect(message).not.toContain('Backstage:');
-  });
-
-  it.each([
-    PROMPT_REACTOR_PATTERN,
-    PROMPT_REACTOR_POM,
-    PROMPT_REACTOR_DEPENDENCIES,
-  ])('formats unmapped reactor prompt $name', (prompt) => {
-    const message = getPromptToLongMessage(prompt);
-    expect(message).toContain(prompt.message);
     expect(message).not.toContain('Backstage:');
   });
 });

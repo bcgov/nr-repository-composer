@@ -38,13 +38,14 @@ only once; circular dependencies cause an error.
 
 ## Maven dependencies within a monorepo
 
-For Maven components that must consume libraries built in the same workflow run,
-opt in using the root `catalog-composer.yaml`:
+Maven jobs in the orchestrated workflow always receive artifact-handoff inputs,
+so Maven components that consume libraries built in the same workflow run need
+no extra opt-in. Optionally, restrict jobs to configured components using the
+root `catalog-composer.yaml`:
 
 ```yaml
 spec:
   answers:
-    mavenMonorepoHandoff: true
     configuredBuildsOnly: true
 ```
 
@@ -52,6 +53,10 @@ List components in the root Location and declare component `dependsOn`
 relationships. With `configuredBuildsOnly: true`, only components with a
 configured Maven, Node.js, or Docker build generator get jobs; other catalogs
 remain discoverable. This setting defaults to false for compatibility.
+
+Existing Maven monorepos must regenerate their component workflows with
+`gh-maven-build` after upgrading the composer; orchestrated runs pass handoff
+inputs that older generated workflows do not declare.
 
 An entrypoint library with `reactorPattern: true` and
 `reactorDependencies: also-make` builds and publishes the selected project and

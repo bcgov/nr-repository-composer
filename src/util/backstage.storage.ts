@@ -573,7 +573,11 @@ export class BackstageStorage {
         )?.default;
         if (defaultValue !== null) {
           assumedDefaultProps.push(pathToProp.prop);
-          this.set(pathToProp.prop, defaultValue);
+          if (typeof defaultValue === 'function') {
+            this.set(pathToProp.prop, defaultValue());
+          } else {
+            this.set(pathToProp.prop, defaultValue);
+          }
         }
       }
     }

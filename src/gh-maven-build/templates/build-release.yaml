@@ -97,6 +97,11 @@ jobs:
           java-version: '<%= javaVersion %>'
           distribution: 'temurin'
           cache: maven
+<% if (setupJavaCacheDependencyPath) { -%>
+          cache-dependency-path: |
+<% for (const cachePath of setupJavaCacheDependencyPath.split(',')) { -%>
+            <%= cachePath.trim() %>
+<% } } -%>
       - name: Set build output parameters
         id: set-build-output-parameters
         run: |

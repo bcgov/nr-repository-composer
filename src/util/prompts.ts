@@ -1,5 +1,9 @@
 import chalk from 'chalk';
-import { extractGitHubSlug, getGitRepoOriginUrl } from '../util/git.js';
+import {
+  extractGitHubSlug,
+  getGitRepoOriginUrl,
+  relativeGitPath,
+} from '../util/git.js';
 import { alphaDashValidate } from '../util/github.js';
 import { TOOLS_DEFAULT_PROPERTIES } from './constants.js';
 import { STANDARD_ENVIRONMENTS } from './instances.js';
@@ -586,6 +590,19 @@ export const PROMPT_CUSTOM_RUNNER: PromptQuestion = {
   name: 'customRunner',
   message: 'Custom GitHub Actions runner:',
   default: 'group: Larger Runners - OpenShift Static-IP',
+};
+
+export const PROMPT_SETUP_JAVA_CACHE_DEPENDENCY_PATH: PromptQuestion = {
+  type: 'input',
+  name: 'setupJavaCacheDependencyPath',
+  message: 'setup-java cache-dependency-path (comma-separated):',
+  default: () => {
+    const relativePath = relativeGitPath();
+    return (
+      `${relativePath ? relativePath + '/' : ''}` +
+      '**/pom.xml,.mvn/wrapper/maven-wrapper.properties,.mvn/extensions.xml,.mvn/maven.config,.mvn/settings.xml'
+    );
+  },
 };
 
 export const PROMPT_TO_USAGE: Record<

@@ -29,6 +29,7 @@ import {
   PROMPT_TYPE,
   PROMPT_UNIT_TESTS_PATH,
   PROMPT_CUSTOM_RUNNER,
+  PROMPT_SETUP_JAVA_CACHE_DEPENDENCY_PATH,
 } from '../util/prompts.js';
 import { copyCommonBuildWorkflows, rmIfExists } from '../util/copyworkflows.js';
 import { writeJavaMavenFiles } from '../util/pd-helpers.js';
@@ -64,6 +65,7 @@ const questions = [
     default: (answers) =>
       `--batch-mode -Dmaven.test.skip=true -Pgithub clean ${answers.type !== 'library' ? 'package' : 'deploy'}`,
   },
+  PROMPT_SETUP_JAVA_CACHE_DEPENDENCY_PATH,
 ];
 
 /**
@@ -148,6 +150,7 @@ export default class extends BaseGenerator {
         toolsLocalBuildSecrets: this.answers.toolsLocalBuildSecrets,
         ociArtifacts,
         customRunner: this.answers.customRunner,
+        setupJavaCacheDependencyPath: this.answers.setupJavaCacheDependencyPath,
       },
     );
     copyCommonBuildWorkflows(this, {

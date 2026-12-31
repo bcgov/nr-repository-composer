@@ -591,6 +591,16 @@ export const pathToProps: PathToProp[] = [
     writeEmpty: true,
     assumeDefaultValue: true,
   },
+  {
+    path: [
+      'metadata',
+      'annotations',
+      'playbook.io.nrs.gov.bc.ca/setupJavaCacheDependencyPath',
+    ],
+    prop: 'setupJavaCacheDependencyPath',
+    writeEmpty: false,
+    assumeDefaultValue: true,
+  },
 ];
 
 export const propRecord: Record<string, PathToProp> = pathToProps.reduce(

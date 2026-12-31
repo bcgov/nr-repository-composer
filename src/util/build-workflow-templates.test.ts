@@ -31,6 +31,7 @@ const templateData = {
   ociArtifacts: [],
   customRunner: 'ubuntu-latest',
   toolsBuildSecrets: '',
+  setupJavaCacheDependencyPath: '',
 };
 
 describe('deployment config Broker availability', () => {

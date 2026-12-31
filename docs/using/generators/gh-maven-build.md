@@ -40,6 +40,7 @@ which should contain the `catalog-info.yaml` for it.
 | **Artifact repository type / path** | `GitHubPackages` (default) or `JFrogArtifactory`; the path defaults from the slug/type. |
 | **Tools / local build secrets** | Comma-separated secret names the build needs; local secrets default to the tools list. |
 | **Maven build arguments** | Maven CLI args; defaults to `--batch-mode -Dmaven.test.skip=true -Pgithub clean package` (`deploy` for libraries). |
+| **Setup Java Cache Dependency Path** | Comma-separated dependency file paths used for cache-key hashing. Supports globs. See [setup-java#Caching](https://github.com/actions/setup-java#caching). |
 
 At runtime, the workflow validates the Broker token. A missing, invalid, expired, or revoked token, a connection error/timeout, or an unsuccessful HTTP response emits a warning and allows an untracked build on `ubuntu-latest`. Only the token-validation step tolerates failure for builds; failed tests and cancellations still block the build. Successful validation retains Broker release checks, intention recording, and the configured custom runner. Deployment runner settings are unchanged, and deployment requires successful Broker token validation.
 
